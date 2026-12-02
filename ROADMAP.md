@@ -6,7 +6,6 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 - **Clock drift rates** — Support per-host ppm clock drift on `SimClock` (in addition to static offsets) to uncover lease-expiry and distributed lock bugs over long virtual runs.
 - **Additional Roslyn determinism analyzers (`FL0005+`)** — Flag `unsafe` blocks, `GC.Collect` / finalizer side effects, and `ConfigureAwait(false)` pitfalls in simulated assemblies.
-- **NuGet `v0.1.0` initial release** — Publish `Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, and `Faultline.Analyzers` via OIDC Trusted Publishing and cut the first GitHub Release.
 
 ## Next
 
