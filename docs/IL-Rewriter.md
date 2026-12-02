@@ -20,6 +20,7 @@
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
 | `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
 | `new HttpClient()`, `new SocketsHttpHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` |
+| `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, `Delete` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
 
 ## Idempotency & Pass-Through Safety
 

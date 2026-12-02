@@ -47,6 +47,7 @@ jobs:
 
           thresholds = {
               "Faultline": 90.0,
+              "Faultline.AspNetCore": 90.0,
               "Faultline.Rewriter": 90.0,
               "Faultline.Testing": 90.0,
               "Faultline.Analyzers": 90.0,
@@ -76,6 +77,7 @@ jobs:
       - name: Pack
         run: |
           dotnet pack src/Faultline/Faultline.csproj --configuration Release --no-build --output ./artifacts
+          dotnet pack src/Faultline.AspNetCore/Faultline.AspNetCore.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Rewriter/Faultline.Rewriter.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Testing/Faultline.Testing.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj --configuration Release --no-build --output ./artifacts

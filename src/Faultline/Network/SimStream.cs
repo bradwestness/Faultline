@@ -8,12 +8,21 @@ namespace Faultline.Network;
 /// </summary>
 public sealed class SimStream : Stream
 {
+    private sealed class ReadWaiter(Memory<byte> buffer, TaskCompletionSource<int> tcs, CancellationTokenRegistration ctr)
+    {
+        public Memory<byte> Buffer { get; } = buffer;
+
+        public TaskCompletionSource<int> Tcs { get; } = tcs;
+
+        public CancellationTokenRegistration Registration { get; set; } = ctr;
+    }
+
     private readonly SimEngine _engine;
     private readonly SimNetwork _network;
     private readonly SimHost _localHost;
     private readonly SimHost _remoteHost;
     private readonly Queue<byte[]> _receiveQueue = new();
-    private readonly Queue<TaskCompletionSource<bool>> _waiters = new();
+    private readonly Queue<ReadWaiter> _waiters = new();
 
     private SimStream? _peer;
     private byte[]? _currentChunk;
@@ -64,47 +73,44 @@ public sealed class SimStream : Stream
         return (client, server);
     }
 
-    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_localClosed, this);
 
-        while (true)
+        if (TryReadImmediate(buffer.Span, out var bytesRead))
         {
-            if (_currentChunk is { } chunk && _currentOffset < chunk.Length)
-            {
-                return CopyFromCurrentChunk(chunk, buffer.Span);
-            }
-
-            if (_receiveQueue.TryDequeue(out var next))
-            {
-                _currentChunk = next;
-                _currentOffset = 0;
-                return CopyFromCurrentChunk(next, buffer.Span);
-            }
-
-            if (_fault is not null)
-            {
-                throw _fault;
-            }
-
-            if (_remoteClosed)
-            {
-                return 0;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var waiter = new TaskCompletionSource<bool>();
-            _waiters.Enqueue(waiter);
-
-            using var ctr = cancellationToken.CanBeCanceled
-                ? cancellationToken.Register(() =>
-                    _engine.EnqueueReady(_localHost, () =>
-                        SimEngine.CompleteDeterministically(() => waiter.TrySetCanceled(cancellationToken))))
-                : default;
-
-            await waiter.Task;
+            return new ValueTask<int>(bytesRead);
         }
+
+        if (_fault is not null)
+        {
+            return ValueTask.FromException<int>(_fault);
+        }
+
+        if (_remoteClosed)
+        {
+            return new ValueTask<int>(0);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<int>(cancellationToken);
+        }
+
+        var tcs = new TaskCompletionSource<int>();
+        var waiter = new ReadWaiter(buffer, tcs, default);
+        if (cancellationToken.CanBeCanceled)
+        {
+            waiter.Registration = cancellationToken.Register(() =>
+                _engine.EnqueueReady(_localHost, () =>
+                {
+                    waiter.Registration.Dispose();
+                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken));
+                }));
+        }
+
+        _waiters.Enqueue(waiter);
+        return new ValueTask<int>(tcs.Task);
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -171,7 +177,7 @@ public sealed class SimStream : Stream
         }
 
         var copy = buffer.ToArray();
-        var delay = NextInOrderDelay();
+        var delay = NextInOrderDelay(copy.Length);
         _engine.ScheduleTimer(delay, _remoteHost, () => peer.DeliverChunk(copy));
     }
 
@@ -211,19 +217,16 @@ public sealed class SimStream : Stream
                 _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverClose);
             }
 
-            WakeAllWaiters();
+            DrainWaiters();
         }
 
         base.Dispose(disposing);
     }
 
-    /// <summary>
-    /// Computes the next delivery delay while preserving FIFO TCP ordering along this stream direction.
-    /// </summary>
-    private TimeSpan NextInOrderDelay()
+    private TimeSpan NextInOrderDelay(int payloadBytes = 0)
     {
         var nowTicks = _engine.CurrentTime.UtcTicks;
-        var sampledTicks = nowTicks + _network.SampleLatency(_localHost.Name, _remoteHost.Name).Ticks;
+        var sampledTicks = nowTicks + _network.SampleDeliveryDelay(_localHost.Name, _remoteHost.Name, payloadBytes).Ticks;
         var deliveryTicks = Math.Max(_lastSendDeliveryTicks, sampledTicks);
         _lastSendDeliveryTicks = deliveryTicks;
         return TimeSpan.FromTicks(Math.Max(0, deliveryTicks - nowTicks));
@@ -237,26 +240,79 @@ public sealed class SimStream : Stream
         }
 
         _receiveQueue.Enqueue(data);
-        WakeAllWaiters();
+        DrainWaiters();
     }
 
     private void DeliverClose()
     {
         _remoteClosed = true;
-        WakeAllWaiters();
+        DrainWaiters();
     }
 
     private void FaultSelf(Exception error)
     {
         _fault ??= error;
-        WakeAllWaiters();
+        DrainWaiters();
     }
 
-    private void WakeAllWaiters()
+    private bool TryReadImmediate(Span<byte> destination, out int bytesRead)
     {
-        while (_waiters.TryDequeue(out var waiter))
+        if (_currentChunk is { } chunk && _currentOffset < chunk.Length)
         {
-            SimEngine.CompleteDeterministically(() => waiter.TrySetResult(true));
+            bytesRead = CopyFromCurrentChunk(chunk, destination);
+            return true;
+        }
+
+        if (_receiveQueue.TryDequeue(out var next))
+        {
+            _currentChunk = next;
+            _currentOffset = 0;
+            bytesRead = CopyFromCurrentChunk(next, destination);
+            return true;
+        }
+
+        bytesRead = 0;
+        return false;
+    }
+
+    private void DrainWaiters()
+    {
+        while (_waiters.Count > 0)
+        {
+            var waiter = _waiters.Peek();
+            if (waiter.Tcs.Task.IsCompleted)
+            {
+                _waiters.Dequeue();
+                waiter.Registration.Dispose();
+                continue;
+            }
+
+            if (TryReadImmediate(waiter.Buffer.Span, out var bytesRead))
+            {
+                _waiters.Dequeue();
+                waiter.Registration.Dispose();
+                SimEngine.CompleteDeterministically(() => waiter.Tcs.TrySetResult(bytesRead));
+                continue;
+            }
+
+            if (_fault is not null)
+            {
+                _waiters.Dequeue();
+                waiter.Registration.Dispose();
+                var fault = _fault;
+                SimEngine.CompleteDeterministically(() => waiter.Tcs.TrySetException(fault));
+                continue;
+            }
+
+            if (_remoteClosed || _localClosed)
+            {
+                _waiters.Dequeue();
+                waiter.Registration.Dispose();
+                SimEngine.CompleteDeterministically(() => waiter.Tcs.TrySetResult(0));
+                continue;
+            }
+
+            break;
         }
     }
 

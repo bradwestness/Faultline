@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net.Sockets;
 
 namespace Faultline.Network;
@@ -15,6 +16,7 @@ public sealed class SimNetwork
     private readonly SimEngine _engine;
     private readonly Dictionary<LinkKey, SimLinkConfig> _links = [];
     private readonly Dictionary<EndpointKey, SimListener> _listeners = [];
+    private readonly Dictionary<EndpointKey, SimUdpSocket> _udpSockets = [];
     private readonly HashSet<string> _isolatedHosts = new(StringComparer.Ordinal);
 
     internal SimNetwork(SimWorld world, SimEngine engine)
@@ -86,6 +88,81 @@ public sealed class SimNetwork
         ArgumentOutOfRangeException.ThrowIfNegative(probability);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(probability, 1.0);
         GetOrCreateLink(fromHost, toHost).PacketDropProbability = probability;
+    }
+
+    public void SetDuplicateRate(string fromHost, string toHost, double probability)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(probability);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(probability, 1.0);
+        GetOrCreateLink(fromHost, toHost).PacketDuplicateProbability = probability;
+    }
+
+    public void SetBandwidth(string fromHost, string toHost, long bytesPerSecond)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytesPerSecond);
+        GetOrCreateLink(fromHost, toHost).BandwidthBytesPerSecond = bytesPerSecond;
+    }
+
+    public SimUdpSocket BindUdp(SimHost host, int port)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(port, 0);
+
+        var key = new EndpointKey(host.Name, port);
+        if (_udpSockets.ContainsKey(key))
+        {
+            throw new SocketException((int)SocketError.AddressAlreadyInUse);
+        }
+
+        var socket = new SimUdpSocket(_engine, this, host, port);
+        _udpSockets.Add(key, socket);
+        host.TrackUdpSocket(socket);
+        return socket;
+    }
+
+    internal void SendDatagram(SimHost fromHost, int fromPort, string targetHostName, int targetPort, ReadOnlyMemory<byte> payload)
+    {
+        if (IsBlocked(fromHost.Name, targetHostName) || ShouldDropPacket(fromHost.Name, targetHostName))
+        {
+            return;
+        }
+
+        if (!_world.Hosts.TryGetValue(targetHostName, out var targetHost) || !targetHost.IsRunning)
+        {
+            return;
+        }
+
+        if (!_udpSockets.TryGetValue(new EndpointKey(targetHostName, targetPort), out var targetSocket) || !targetSocket.IsOpen)
+        {
+            return;
+        }
+
+        var copy = ImmutableArray.Create(payload.Span);
+        var delay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
+        _engine.ScheduleTimer(delay, targetHost, () =>
+        {
+            if (targetHost.IsRunning && targetSocket.IsOpen)
+            {
+                targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
+            }
+        });
+
+        if (ShouldDuplicatePacket(fromHost.Name, targetHostName))
+        {
+            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
+            _engine.ScheduleTimer(dupDelay, targetHost, () =>
+            {
+                if (targetHost.IsRunning && targetSocket.IsOpen)
+                {
+                    targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
+                }
+            });
+        }
+    }
+
+    internal void UnbindUdp(SimUdpSocket socket)
+    {
+        _udpSockets.Remove(new EndpointKey(socket.HostName, socket.Port));
     }
 
     public bool IsBlocked(string fromHost, string toHost)
@@ -163,10 +240,31 @@ public sealed class SimNetwork
         return _engine.Random.NextTimeSpan(link.MinLatency, link.MaxLatency);
     }
 
+    internal TimeSpan SampleDeliveryDelay(string fromHost, string toHost, int payloadBytes)
+    {
+        var baseLatency = SampleLatency(fromHost, toHost);
+        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
+        if (link.BandwidthBytesPerSecond <= 0 || payloadBytes <= 0)
+        {
+            return baseLatency;
+        }
+
+#pragma warning disable FE0415 // Bounded serialization delay ticks from positive bandwidth
+        var txTicks = (long)Math.Ceiling((double)payloadBytes / link.BandwidthBytesPerSecond * TimeSpan.TicksPerSecond);
+#pragma warning restore FE0415
+        return baseLatency + TimeSpan.FromTicks(txTicks);
+    }
+
     internal bool ShouldDropPacket(string fromHost, string toHost)
     {
         var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
         return link.PacketDropProbability > 0.0 && _engine.Random.NextBool(link.PacketDropProbability);
+    }
+
+    internal bool ShouldDuplicatePacket(string fromHost, string toHost)
+    {
+        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
+        return link.PacketDuplicateProbability > 0.0 && _engine.Random.NextBool(link.PacketDuplicateProbability);
     }
 
     internal void UnbindListener(SimListener listener)

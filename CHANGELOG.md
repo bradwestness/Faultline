@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ferrous Analyzers & API Reference Docs:** Enabled `Ferrous.Analyzers` (`DevelopmentDependency=true`) across `src/` (catching and fixing culture-dependent `int.TryParse`, mutable static arrays, unchecked enum casts, and unawaited tasks) and wired `Ferrous.Tool` (`dotnet fe doc`) into `publish-docs.yml` to publish `https://faultline.westness.cc/api/`.
 - **Multi-Targeting (`net10.0;net11.0`) & `.NET 11` Runtime Async:** Multi-targeted `Faultline`, `Faultline.Testing`, `samples/`, and tests across `net10.0;net11.0` with `runtime-async=on` enabled automatically on `net11.0` via `Directory.Build.targets`, verified across all 80 tests on both runtimes.
 - **Clock Drift Rates & `FL0005`–`FL0007` Analyzers:** Added per-host ppm linear clock drift (`SimClock.DriftPpm` and `clockDriftPpm` on `SimWorld.AddHost`) plus Roslyn determinism analyzers `FL0005` (`unsafe` blocks), `FL0006` (`GC.Collect` & finalizers), and `FL0007` (`ConfigureAwait(false)`).
+- **UDP, Rich Network Faults, `System.IO.File` Interception & `Faultline.AspNetCore`:** Added `SimUdpSocket` (datagrams, out-of-order delivery, `SetDuplicateRate`, `SetBandwidth` serialization throttling), transparent `System.IO.File` IL interception (`SimFileHooks`), zero-allocation `SimStream.ReadAsync` waiter completion for `PipeReader`/Kestrel compatibility, and `Faultline.AspNetCore` (`SimConnectionListenerFactory`, `SimConnectionListener`, `SimConnectionContext`, `AddFaultlineTransport`).
 
 ## [0.1.0] - 2026-12-02
 

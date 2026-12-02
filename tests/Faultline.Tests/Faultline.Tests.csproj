@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Faultline\Faultline.csproj" />
+    <ProjectReference Include="..\..\src\Faultline.AspNetCore\Faultline.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\Faultline.Testing\Faultline.Testing.csproj" />
     <ProjectReference Include="..\Faultline.TestSubject\Faultline.TestSubject.csproj" />
     <ProjectReference Include="..\..\src\Faultline.Rewriter\Faultline.Rewriter.csproj" />

@@ -1,0 +1,111 @@
+using System.Collections.Immutable;
+
+namespace Faultline.Network;
+
+public readonly record struct SimDatagram(string FromHost, int FromPort, ImmutableArray<byte> Payload);
+
+/// <summary>
+/// Virtual UDP datagram socket bound to a (<see cref="SimHost"/>, port) endpoint on <see cref="SimNetwork"/>.
+/// Supports independent per-datagram latency (allowing out-of-order delivery), drops, duplication, and bandwidth limits.
+/// </summary>
+public sealed class SimUdpSocket : IDisposable
+{
+    private readonly SimEngine _engine;
+    private readonly SimNetwork _network;
+    private readonly SimHost _host;
+    private readonly Queue<SimDatagram> _inbox = new();
+    private readonly Queue<TaskCompletionSource<SimDatagram>> _waiters = new();
+    private bool _disposed;
+
+    internal SimUdpSocket(SimEngine engine, SimNetwork network, SimHost host, int port)
+    {
+        _engine = engine;
+        _network = network;
+        _host = host;
+        Port = port;
+    }
+
+    public string HostName => _host.Name;
+
+    public int Port { get; }
+
+    public bool IsOpen => !_disposed;
+
+    public ValueTask SendToAsync(
+        string targetHostName,
+        int targetPort,
+        ReadOnlyMemory<byte> payload,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        _network.SendDatagram(_host, Port, targetHostName, targetPort, payload);
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<SimDatagram> ReceiveFromAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_inbox.TryDequeue(out var datagram))
+        {
+            return Task.FromResult(datagram);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<SimDatagram>(cancellationToken);
+        }
+
+        var tcs = new TaskCompletionSource<SimDatagram>();
+        _waiters.Enqueue(tcs);
+
+        if (cancellationToken.CanBeCanceled)
+        {
+            cancellationToken.Register(() =>
+                _engine.EnqueueReady(_host, () =>
+                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken))));
+        }
+
+        return tcs.Task;
+    }
+
+    internal void Deliver(SimDatagram datagram)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        while (_waiters.TryDequeue(out var waiter))
+        {
+            if (waiter.Task.IsCompleted)
+            {
+                continue;
+            }
+
+            SimEngine.CompleteDeterministically(() => waiter.TrySetResult(datagram));
+            return;
+        }
+
+        _inbox.Enqueue(datagram);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _network.UnbindUdp(this);
+        _host.UntrackUdpSocket(this);
+
+        while (_waiters.TryDequeue(out var waiter))
+        {
+            SimEngine.CompleteDeterministically(() =>
+                waiter.TrySetException(new ObjectDisposedException(nameof(SimUdpSocket))));
+        }
+    }
+}

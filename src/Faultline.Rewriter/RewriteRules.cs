@@ -65,6 +65,14 @@ public static class DefaultRewriteRules
         // Networking / HTTP
         Ctor("System.Net.Http.SocketsHttpHandler", [], "Faultline.Interception.SimNetworkHooks", "CreateSocketsHttpHandler"),
         Ctor("System.Net.Http.HttpClient", [], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
+
+        // Filesystem (System.IO.File)
+        Call("System.IO.File", "ReadAllBytesAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimFileHooks", "ReadAllBytesAsync"),
+        Call("System.IO.File", "WriteAllBytesAsync", ["System.String", "System.Byte[]", "System.Threading.CancellationToken"], "Faultline.Interception.SimFileHooks", "WriteAllBytesAsync"),
+        Call("System.IO.File", "ReadAllTextAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimFileHooks", "ReadAllTextAsync"),
+        Call("System.IO.File", "WriteAllTextAsync", ["System.String", "System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimFileHooks", "WriteAllTextAsync"),
+        Call("System.IO.File", "Exists", ["System.String"], "Faultline.Interception.SimFileHooks", "Exists"),
+        Call("System.IO.File", "Delete", ["System.String"], "Faultline.Interception.SimFileHooks", "Delete"),
     ];
 
     public static string FormatTypeSignature(TypeSignature signature) => signature switch

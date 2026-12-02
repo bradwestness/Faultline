@@ -8,7 +8,8 @@ Guidance for AI agents and contributors working in this repository.
 
 ## Repository Layout
 
-- `src/Faultline/` — Core simulation runtime (`Faultline` NuGet package). **Zero third-party dependencies** (BCL only). Contains `SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, `SimContext`, `SimTrace`, `Network/` (`SimNetwork`, `SimStream`, `SimListener`, `SimHttpMessageHandler`), and `Interception/` hooks.
+- `src/Faultline/` — Core simulation runtime (`Faultline` NuGet package). **Zero third-party dependencies** (BCL only). Contains `SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, `SimContext`, `SimTrace`, `Network/` (`SimNetwork`, `SimStream`, `SimListener`, `SimUdpSocket`, `SimHttpMessageHandler`), `Storage/` (`SimFileSystem`), and `Interception/` hooks.
+- `src/Faultline.AspNetCore/` — ASP.NET Core / Kestrel virtual transport (`SimConnectionListenerFactory`, `SimConnectionListener`, `SimConnectionContext`, `AddFaultlineTransport`). Depends **only** on `Faultline` and `Microsoft.AspNetCore.App` (`FrameworkReference`).
 - `src/Faultline.Rewriter/` — `AsmResolver.DotNet`-based IL rewriter CLI & library (`Faultline.Rewriter` NuGet package). Depends **only** on `AsmResolver.DotNet`.
 - `src/Faultline.Testing/` — Multi-seed simulation runner (`SimRunner`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute (`Faultline.Testing` NuGet package).
 - `src/Faultline.Analyzers/` — `netstandard2.0` Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`/PLINQ, `Thread.Sleep`, P/Invoke). Packaged as a `DevelopmentDependency` (`Faultline.Analyzers` NuGet package).

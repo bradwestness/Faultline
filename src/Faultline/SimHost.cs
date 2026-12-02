@@ -13,6 +13,7 @@ public sealed class SimHost : IDisposable
     private readonly Func<SimHost, Task>? _entrypoint;
     private readonly List<SimStream> _activeStreams = [];
     private readonly List<SimListener> _activeListeners = [];
+    private readonly List<SimUdpSocket> _activeUdpSockets = [];
     private CancellationTokenSource _shutdownCts = new();
     private Task? _runningTask;
     private bool _disposed;
@@ -51,6 +52,10 @@ public sealed class SimHost : IDisposable
     public SimListener Listen(int port)
         => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
             .Network.Listen(this, port);
+
+    public SimUdpSocket BindUdp(int port)
+        => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
+            .Network.BindUdp(this, port);
 
     public Task<SimStream> ConnectAsync(string targetHostName, int port, CancellationToken cancellationToken = default)
         => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
@@ -122,6 +127,10 @@ public sealed class SimHost : IDisposable
 
     internal void UntrackListener(SimListener listener) => _activeListeners.Remove(listener);
 
+    internal void TrackUdpSocket(SimUdpSocket socket) => _activeUdpSockets.Add(socket);
+
+    internal void UntrackUdpSocket(SimUdpSocket socket) => _activeUdpSockets.Remove(socket);
+
     internal void Start()
     {
         _engine.RecordTrace(Name, "host", "started");
@@ -172,6 +181,13 @@ public sealed class SimHost : IDisposable
         }
 
         _activeListeners.Clear();
+
+        foreach (var socket in _activeUdpSockets.ToArray())
+        {
+            socket.Dispose();
+        }
+
+        _activeUdpSockets.Clear();
 
         foreach (var stream in _activeStreams.ToArray())
         {
