@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net;
 using System.Net.Sockets;
 
 namespace Faultline.Network;
@@ -206,20 +207,21 @@ public sealed class SimNetwork
         ArgumentNullException.ThrowIfNull(fromHost);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetHostName);
 
-        var connectLatency = SampleLatency(fromHost.Name, targetHostName);
+        var resolvedHostName = ResolveTargetHostName(fromHost, targetHostName);
+        var connectLatency = SampleLatency(fromHost.Name, resolvedHostName);
         await _engine.DelayAsync(connectLatency, fromHost, cancellationToken);
 
-        if (IsBlocked(fromHost.Name, targetHostName) || IsBlocked(targetHostName, fromHost.Name))
+        if (IsBlocked(fromHost.Name, resolvedHostName) || IsBlocked(resolvedHostName, fromHost.Name))
         {
             throw new SocketException((int)SocketError.HostUnreachable);
         }
 
-        if (!_world.Hosts.TryGetValue(targetHostName, out var targetHost) || !targetHost.IsRunning)
+        if (!_world.Hosts.TryGetValue(resolvedHostName, out var targetHost) || !targetHost.IsRunning)
         {
             throw new SocketException((int)SocketError.ConnectionRefused);
         }
 
-        if (!_listeners.TryGetValue(new EndpointKey(targetHostName, port), out var listener) || !listener.IsListening)
+        if (!_listeners.TryGetValue(new EndpointKey(resolvedHostName, port), out var listener) || !listener.IsListening)
         {
             throw new SocketException((int)SocketError.ConnectionRefused);
         }
@@ -227,6 +229,37 @@ public sealed class SimNetwork
         var (clientStream, serverStream) = SimStream.CreatePair(_engine, this, fromHost, targetHost);
         _engine.EnqueueReady(targetHost, () => listener.EnqueueIncoming(serverStream));
         return clientStream;
+    }
+
+    internal string ResolveTargetHostName(SimHost fromHost, string hostOrAddress)
+    {
+        if (_world.Hosts.ContainsKey(hostOrAddress))
+        {
+            return hostOrAddress;
+        }
+
+        if (string.Equals(hostOrAddress, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return fromHost.Name;
+        }
+
+        if (IPAddress.TryParse(hostOrAddress, out var address))
+        {
+            if (IPAddress.IsLoopback(address))
+            {
+                return fromHost.Name;
+            }
+
+            foreach (var host in _world.Hosts.Values)
+            {
+                if (host.Address.Equals(address))
+                {
+                    return host.Name;
+                }
+            }
+        }
+
+        return hostOrAddress;
     }
 
     internal TimeSpan SampleLatency(string fromHost, string toHost)

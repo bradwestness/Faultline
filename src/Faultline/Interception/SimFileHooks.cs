@@ -1,8 +1,8 @@
 namespace Faultline.Interception;
 
 /// <summary>
-/// Interception targets for <see cref="File"/> APIs.
-/// Routes file reads, writes, existence checks, and deletes to <see cref="SimHost.FileSystem"/>
+/// Interception targets for <see cref="File"/> and <see cref="FileStream"/> APIs.
+/// Routes file reads, writes, streams, existence checks, and deletes to <see cref="SimHost.FileSystem"/>
 /// when executing inside a Faultline simulation, or passes through to the real OS filesystem outside.
 /// </summary>
 public static class SimFileHooks
@@ -46,5 +46,61 @@ public static class SimFileHooks
         }
 
         File.Delete(path);
+    }
+
+    public static FileStream Open(string path, FileMode mode)
+        => CreateFileStream(path, mode);
+
+    public static FileStream Open(string path, FileMode mode, FileAccess access)
+        => CreateFileStream(path, mode, access);
+
+    public static FileStream Open(string path, FileMode mode, FileAccess access, FileShare share)
+        => CreateFileStream(path, mode, access, share);
+
+    public static FileStream OpenRead(string path)
+        => CreateFileStream(path, FileMode.Open, FileAccess.Read);
+
+    public static FileStream OpenWrite(string path)
+        => CreateFileStream(path, FileMode.OpenOrCreate, FileAccess.Write);
+
+    public static FileStream Create(string path)
+        => CreateFileStream(path, FileMode.Create, FileAccess.ReadWrite);
+
+    public static FileStream CreateFileStream(string path, FileMode mode)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, mode == FileMode.Append ? FileAccess.Write : FileAccess.ReadWrite)
+            : new FileStream(path, mode);
+
+    public static FileStream CreateFileStream(string path, FileMode mode, FileAccess access)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, access)
+            : new FileStream(path, mode, access);
+
+    public static FileStream CreateFileStream(string path, FileMode mode, FileAccess access, FileShare share)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, access)
+            : new FileStream(path, mode, access, share);
+
+    public static FileStream CreateFileStream(string path, FileMode mode, FileAccess access, FileShare share, int bufferSize)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, access)
+            : new FileStream(path, mode, access, share, bufferSize);
+
+    public static FileStream CreateFileStream(string path, FileMode mode, FileAccess access, FileShare share, int bufferSize, bool useAsync)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, access)
+            : new FileStream(path, mode, access, share, bufferSize, useAsync);
+
+    public static FileStream CreateFileStream(string path, FileMode mode, FileAccess access, FileShare share, int bufferSize, FileOptions options)
+        => SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, mode, access)
+            : new FileStream(path, mode, access, share, bufferSize, options);
+
+    public static FileStream CreateFileStream(string path, FileStreamOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return SimContext.CurrentHost is { } host
+            ? host.FileSystem.OpenFileStream(path, options.Mode, options.Access)
+            : new FileStream(path, options);
     }
 }

@@ -153,6 +153,29 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
 });</code></pre>
       </div>
     </section>
+    <section class="section">
+      <div class="container">
+        <h2>Try the CLI in 10 Seconds</h2>
+        <p class="section-lead">
+          Audit any C# codebase for determinism escapes without modifying a single <code>.csproj</code>, fuzz across
+          hundreds of seeds, or replay an exact failing seed with trace output enabled.
+        </p>
+        <pre class="code-block"><code><span class="tok-cm"># Install the global CLI tool</span>
+dotnet tool install -g Faultline.Tool
+
+<span class="tok-cm"># Scan any repo for non-deterministic escapes (FL0001–FL0007)</span>
+faultline audit ./src
+
+<span class="tok-cm"># Inspect a compiled assembly to see which BCL calls Faultline.Rewriter will intercept</span>
+faultline inspect ./bin/Release/net10.0/MyService.dll
+
+<span class="tok-cm"># Fuzz a simulation test suite across 200 deterministic seeds</span>
+faultline fuzz --seeds 200 -- dotnet test
+
+<span class="tok-cm"># Replay a specific failing seed with full trace logging enabled</span>
+faultline replay 481516 -- dotnet test --filter RaftElectionTests</code></pre>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">

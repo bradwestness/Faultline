@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Virtual `FileStream` & `File.Open*` Interception:** Added `SimFileStream` (`SimFileSystem.OpenFileStream`) and `SimFileHooks` / `Faultline.Rewriter` rules covering `new FileStream(...)` (common constructors + `FileStreamOptions`) and `File.Open` / `OpenRead` / `OpenWrite` / `Create`, preserving buffered vs. `fsync` crash semantics without touching the OS filesystem.
+- **Virtual `System.Threading.Timer` Interception:** Added `SimTimerHooks` and `Faultline.Rewriter` rules intercepting `new System.Threading.Timer(...)`, `Change(...)`, `Dispose()`, and `DisposeAsync()` on `SimEngine` without activating real OS timer threads.
+- **Raw `TcpClient`, `TcpListener` & `Socket` Virtualization:** Added `SimNetworkStream`, `SimTcpHooks`, `SimSocketHooks`, virtual IP/loopback resolution in `SimNetwork.ConnectAsync`, and `Faultline.Rewriter` rules routing unmodified TCP client/server and raw `Socket` traffic over `SimNetwork`.
 - **Virtual DNS & `Task.Factory.StartNew` Interception:** Added deterministic virtual IPv4 addresses (`SimHost.Address`, `10.0.x.y`), `Dns.GetHostAddressesAsync`/`GetHostEntryAsync` interception, and generic/non-generic `TaskFactory.StartNew` interception.
 - **Structured Trace Export:** Added AOT-safe `SimTrace.ToJson()` and `SimTrace.ToChromeTraceJson()` (`chrome://tracing` and Perfetto compatible).
 - **Environment-Driven Replay & Fuzz CLI:** Added `SimWorldOptions.FromEnvironment()` (`FAULTLINE_SEED` / `FAULTLINE_TRACE`), `SimRunner.Explore` automatic `FAULTLINE_SEED` override, and `faultline fuzz` / `faultline replay` commands in `Faultline.Tool`.

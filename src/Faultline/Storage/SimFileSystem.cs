@@ -48,6 +48,57 @@ public sealed class SimFileSystem
 
     public SimDiskConfig Config { get; } = new();
 
+    public FileStream OpenFileStream(string path, FileMode mode, FileAccess access = FileAccess.ReadWrite)
+        => SimFileStream.Create(this, path, mode, access);
+
+    internal byte[]? ReadVisibleSnapshot(string path)
+    {
+        var key = NormalizePath(path);
+        return _files.TryGetValue(key, out var file) ? file.VisibleBytes?.ToArray() : null;
+    }
+
+    internal void WriteSnapshot(string path, byte[] data, bool flush)
+    {
+        var key = NormalizePath(path);
+        if (!_files.TryGetValue(key, out var file))
+        {
+            file = new VirtualFile();
+            _files.Add(key, file);
+        }
+
+        var copy = data.ToArray();
+        if (flush)
+        {
+            file.DurableBytes = copy;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"stream+fsync {key} ({copy.Length}B)");
+        }
+        else
+        {
+            file.BufferedBytes = copy;
+            file.HasUnflushedChanges = true;
+            _engine.RecordTrace(_host.Name, "fs", $"stream write {key} ({copy.Length}B, buffered)");
+        }
+    }
+
+    internal void FlushSync(string path)
+    {
+        var key = NormalizePath(path);
+        if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
+        {
+            file.DurableBytes = file.BufferedBytes;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"fsync {key}");
+        }
+    }
+
+    internal Task DelayDiskOperationAsync(CancellationToken cancellationToken)
+        => DelayDiskAsync(cancellationToken);
+
+    internal string HostName => _host.Name;
+
     public bool Exists(string path)
     {
         var key = NormalizePath(path);

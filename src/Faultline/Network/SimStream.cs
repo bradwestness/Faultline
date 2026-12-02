@@ -50,6 +50,8 @@ public sealed class SimStream : Stream
 
     public override bool CanWrite => !_localClosed;
 
+    internal bool HasBufferedData => (_currentChunk is not null && _currentOffset < _currentChunk.Length) || _receiveQueue.Count > 0;
+
     public override long Length => throw new NotSupportedException();
 
     public override long Position

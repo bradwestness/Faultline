@@ -4,13 +4,13 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Now
 
-- **Virtual `FileStream` & `System.Threading.Timer` interception** — Extend `SimFileSystem` / `Faultline.Rewriter` to cover `FileStream` (40 hits across DotNext/LiteDB) and `System.Threading.Timer` (13 hits across NATS.Net/LiteDB).
-- **Raw `TcpClient` / `TcpListener` / `Socket` virtualization** — Intercept non-HTTP TCP client/server APIs for messaging and custom binary protocols.
+- **Seed shrinking & minimal repro timelines** — Automatically bisect/minimize failing multi-host fault schedules to produce the shortest human-readable failure trace.
+- **HTTP/2 & gRPC-dotnet streaming over `SimNetwork`** — Full bidirectional HTTP/2 framing support over `SimStream` for unmodified `Grpc.Net.Client` + `Grpc.AspNetCore` clusters.
 
 ## Next
 
-- **Seed shrinking & minimal repro timelines** — Automatically bisect/minimize failing multi-host fault schedules to produce the shortest human-readable failure trace.
-- **HTTP/2 & gRPC-dotnet streaming over `SimNetwork`** — Full bidirectional HTTP/2 framing support over `SimStream` for unmodified `Grpc.Net.Client` + `Grpc.AspNetCore` clusters.
+- **Deterministic `UdpClient` & multicast virtualization** — Intercept `System.Net.Sockets.UdpClient` over `SimUdpSocket` for gossip and discovery protocols.
+- **Chaos & fault-injection profiles** — Prebuilt declarative fault schedules (rolling restarts, asymmetric split-brain, clock-skew storms, disk-full / fsync-delay bursts) composable via `SimRunner`.
 
 ## Later
 

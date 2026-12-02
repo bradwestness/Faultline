@@ -11,7 +11,7 @@
 
     <Authors>Brad Westness</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/bradwestness/Faultline</PackageProjectUrl>
+    <PackageProjectUrl>https://faultline.westness.cc</PackageProjectUrl>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/bradwestness/Faultline</RepositoryUrl>
     <IncludeSymbols>true</IncludeSymbols>
