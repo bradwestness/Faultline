@@ -61,7 +61,7 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         title: "Avoid unsafe code in simulated assemblies",
         messageFormat: "Unsafe code bypasses managed safety and cannot be reliably intercepted by Faultline's deterministic simulator",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor GarbageCollectorRule = new(

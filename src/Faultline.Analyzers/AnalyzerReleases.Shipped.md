@@ -21,3 +21,12 @@ Rule ID | Category | Severity | Notes
 FL0005 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0006 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0007 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+
+## Release 0.3.0
+
+### Changed Rules
+
+Rule ID | New Category | New Severity | Old Category | Old Severity | Notes
+--------|--------------|--------------|--------------|--------------|-------
+FL0005 | Faultline.Determinism | Info | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+FL0007 | Faultline.Determinism | Info | Faultline.Determinism | Warning | NonDeterminismAnalyzer

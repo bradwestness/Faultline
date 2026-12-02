@@ -8,6 +8,6 @@
 | `FL0002` | Warning | `Parallel.*` and PLINQ (`AsParallel()`) dispatch work to real multi-threaded CLR ThreadPool workers. |
 | `FL0003` | Warning | `Thread.Sleep(...)` blocks the single-threaded simulation loop; use `await Task.Delay(...)` instead. |
 | `FL0004` | Warning | `[DllImport]` / `[LibraryImport]` P/Invoke methods cannot be intercepted by IL rewriting. |
-| `FL0005` | Warning | `unsafe` blocks bypass managed safety and cannot be reliably intercepted. |
+| `FL0005` | Info | `unsafe` blocks bypass managed safety and may hide unmanaged state/pointers. Opt into `warning`/`error` via `.editorconfig` when auditing strict managed boundaries. |
 | `FL0006` | Warning | `GC.Collect(...)` and finalizers (`~T()`) depend on non-deterministic GC timing and background threads. |
 | `FL0007` | Info | `ConfigureAwait(false)` bypasses `SimSynchronizationContext` and may allow continuations to escape onto the real `ThreadPool`. Opt into `warning`/`error` via `.editorconfig` for service code. |

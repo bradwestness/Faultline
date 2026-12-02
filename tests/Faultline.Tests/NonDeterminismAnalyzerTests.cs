@@ -92,7 +92,8 @@ public sealed class NonDeterminismAnalyzerTests
             """;
 
         var diagnostics = await AnalyzeAsync(source, allowUnsafe: true);
-        Assert.Contains(diagnostics, d => d.Id == NonDeterminismAnalyzer.UnsafeCodeId);
+        var fl0005 = Assert.Single(diagnostics, d => d.Id == NonDeterminismAnalyzer.UnsafeCodeId);
+        Assert.Equal(DiagnosticSeverity.Info, fl0005.Severity);
     }
 
     [Fact]

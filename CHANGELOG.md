@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 - **Virtual `FileStream` & `File.Open*` Interception:** Added `SimFileStream` (`SimFileSystem.OpenFileStream`) and `SimFileHooks` / `Faultline.Rewriter` rules covering `new FileStream(...)` (common constructors + `FileStreamOptions`) and `File.Open` / `OpenRead` / `OpenWrite` / `Create`, preserving buffered vs. `fsync` crash semantics without touching the OS filesystem.
 - **Virtual `System.Threading.Timer` Interception:** Added `SimTimerHooks` and `Faultline.Rewriter` rules intercepting `new System.Threading.Timer(...)`, `Change(...)`, `Dispose()`, and `DisposeAsync()` on `SimEngine` without activating real OS timer threads.
@@ -16,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Environment-Driven Replay & Fuzz CLI:** Added `SimWorldOptions.FromEnvironment()` (`FAULTLINE_SEED` / `FAULTLINE_TRACE`), `SimRunner.Explore` automatic `FAULTLINE_SEED` override, and `faultline fuzz` / `faultline replay` commands in `Faultline.Tool`.
 
 ### Changed
-- **Analyzer Severity (`FL0007`):** Lowered `FL0007` (`ConfigureAwait(false)`) default severity from `Warning` to `Info` so it does not break `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` builds or clash with `CA2007` in class libraries (configurable via `.editorconfig`).
+- **Analyzer Severity (`FL0005` & `FL0007`):** Lowered `FL0005` (`unsafe` blocks) and `FL0007` (`ConfigureAwait(false)`) default severities from `Warning` to `Info` so high-performance class libraries build cleanly under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` while still surfacing advisories (configurable via `.editorconfig`).
+- **NuGet Package Metadata & README:** Switched `README.md` to pure Markdown so NuGet.org renders the logo, badges, and links cleanly, and set `<PackageProjectUrl>` to `https://faultline.westness.cc`.
 
 ## [0.2.0] - 2026-12-02
 
