@@ -41,6 +41,27 @@ You don't know when a partition, clock skew, or crash will hit in production—y
 
 See the prioritized [Roadmap](https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md) for what's coming **Now / Next / Later**, and [CHANGELOG.md](https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md) for shipped history.
 
+## Try the CLI in 10 Seconds
+
+Audit any C# codebase for determinism escapes without modifying a single `.csproj`, inspect IL rewrite targets, fuzz across hundreds of seeds, or replay a failing seed with tracing enabled:
+
+```bash
+# Install the global CLI tool
+dotnet tool install -g Faultline.Tool
+
+# Scan any repo for non-deterministic escapes (FL0001–FL0007)
+faultline audit ./src
+
+# Inspect a compiled assembly to see which BCL calls Faultline.Rewriter will intercept
+faultline inspect ./bin/Release/net10.0/MyService.dll
+
+# Fuzz a simulation test suite across 200 deterministic seeds
+faultline fuzz --seeds 200 -- dotnet test
+
+# Replay a specific failing seed with full trace logging enabled
+faultline replay 481516 -- dotnet test --filter RaftElectionTests
+```
+
 ## Quick Example
 
 ```csharp
