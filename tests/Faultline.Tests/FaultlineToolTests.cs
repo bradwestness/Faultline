@@ -14,7 +14,7 @@ public sealed class FaultlineToolTests
 
         Assert.Equal(0, FaultlineCli.Run([], stdout, stderr));
         Assert.Equal(0, FaultlineCli.Run(["--help"], stdout, stderr));
-        Assert.Contains("dotnet faultline audit", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Contains("dotnet fl audit", stdout.ToString(), StringComparison.Ordinal);
 
         Assert.Equal(2, FaultlineCli.Run(["unknown-cmd"], stdout, stderr));
         Assert.Equal(2, FaultlineCli.Run(["audit"], stdout, stderr));

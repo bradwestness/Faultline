@@ -50,16 +50,16 @@ Audit any C# codebase for determinism escapes without modifying a single `.cspro
 dotnet tool install -g Faultline.Tool
 
 # Scan any repo for non-deterministic escapes (FL0001–FL0007)
-dotnet faultline audit ./src
+dotnet fl audit ./src
 
 # Inspect a compiled assembly to see which BCL calls Faultline.Rewriter will intercept
-dotnet faultline inspect ./bin/Release/net10.0/MyService.dll
+dotnet fl inspect ./bin/Release/net10.0/MyService.dll
 
 # Fuzz a simulation test project across 200 deterministic seeds
-dotnet faultline fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
+dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
 
 # Replay a specific failing seed with full trace logging enabled
-dotnet faultline replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
 ```
 
 ## Quick Example

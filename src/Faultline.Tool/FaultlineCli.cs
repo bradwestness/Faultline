@@ -35,7 +35,7 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet faultline audit <path> [--format text|json]");
+            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json]");
             return 2;
         }
 
@@ -56,7 +56,7 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet faultline inspect <assembly.dll>");
+            stderr.WriteLine("Usage: dotnet fl inspect <assembly.dll>");
             return 2;
         }
 
@@ -71,7 +71,7 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet faultline fuzz <test-project> [--seeds N] [--start S] [--filter F]");
+            stderr.WriteLine("Usage: dotnet fl fuzz <test-project> [--seeds N] [--start S] [--filter F]");
             return 2;
         }
 
@@ -109,7 +109,7 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet faultline replay <test-project> --seed <seed> [--filter F]");
+            stderr.WriteLine("Usage: dotnet fl replay <test-project> --seed <seed> [--filter F]");
             return 2;
         }
 
@@ -150,10 +150,10 @@ public static class FaultlineCli
     {
         writer.WriteLine("Faultline CLI — Deterministic Simulation Testing for .NET");
         writer.WriteLine("Usage:");
-        writer.WriteLine("  dotnet faultline audit <path> [--format text|json]              Scan C# source for non-deterministic escapes");
-        writer.WriteLine("  dotnet faultline inspect <assembly.dll>                         Dry-run IL inspection of interceptable BCL calls");
-        writer.WriteLine("  dotnet faultline rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
-        writer.WriteLine("  dotnet faultline fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");
-        writer.WriteLine("  dotnet faultline replay <test-project> --seed <S>               Replay a specific seed with tracing enabled");
+        writer.WriteLine("  dotnet fl audit <path> [--format text|json]              Scan C# source for non-deterministic escapes");
+        writer.WriteLine("  dotnet fl inspect <assembly.dll>                         Dry-run IL inspection of interceptable BCL calls");
+        writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
+        writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");
+        writer.WriteLine("  dotnet fl replay <test-project> --seed <S>               Replay a specific seed with tracing enabled");
     }
 }

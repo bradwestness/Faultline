@@ -35,7 +35,7 @@ public static class FuzzCommand
             if (code != 0)
             {
                 error.WriteLine($"FAIL: Simulation failed on Seed={seed} (exit code {code}).");
-                error.WriteLine($"Reproduce with: dotnet faultline replay {target} --seed {seed}");
+                error.WriteLine($"Reproduce with: dotnet fl replay {target} --seed {seed}");
                 return code;
             }
         }

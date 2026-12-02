@@ -1,8 +1,8 @@
 # OSS Determinism Sweep
 
-To evaluate the speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet faultline audit`), and `Faultline.Rewriter`, we ran an automated sweep across six .NET repositories spanning resilience, distributed consensus (Raft), messaging, embedded storage, safety primitives, and JSON parsing (**2,599 C# source files**, **~9.7 seconds** total, **0 crashes**).
+To evaluate the speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran an automated sweep across six .NET repositories spanning resilience, distributed consensus (Raft), messaging, embedded storage, safety primitives, and JSON parsing (**2,599 C# source files**, **~9.7 seconds** total, **0 crashes**).
 
-## Analyzer Audit Results (`dotnet faultline audit`)
+## Analyzer Audit Results (`dotnet fl audit`)
 
 | Repository | Scope | Files | Time | Warnings (`FL0001`–`FL0004`, `FL0006`) | Info (`FL0005`, `FL0007`) | Total |
 |---|---|---:|---:|---:|---:|---:|
@@ -16,7 +16,7 @@ To evaluate the speed, precision, and real-world coverage of `Faultline.Analyzer
 
 ### Key Takeaways
 
-- **Fast, zero-config scanning:** `dotnet faultline audit` averages ~270 files/second without requiring NuGet restore or modifying target projects.
+- **Fast, zero-config scanning:** `dotnet fl audit` averages ~270 files/second without requiring NuGet restore or modifying target projects.
 - **High signal on hard escapes (`FL0001`–`FL0004`, `FL0006`):** Every flagged `new Thread`, `Thread.Sleep`, P/Invoke (e.g., LiteDB's OS file-locking interop), and `GC.Collect`/finalizer is a genuine determinism boundary.
 - **Zero false build breaks on `FL0005` & `FL0007`:** Because `FL0005` (`unsafe`) and `FL0007` (`ConfigureAwait(false)`) default to `Info`, high-performance libraries like `NATS.Net` and `Ferrous` build with **0 warnings** under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` while still surfacing advisories (configurable via `.editorconfig`).
 - **Polly, NATS.Net, Ferrous, and Celly.Json have zero `FL*` warnings** across 900 production files.

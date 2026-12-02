@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **CLI Tool Command Name (`dotnet-fl`):** Shortened `Faultline.Tool`'s `<ToolCommandName>` to `dotnet-fl` (`dotnet fl <audit|inspect|rewrite|fuzz|replay>`) to align with the `FL*` analyzer codes (matching `dotnet fe` / `FE*`).
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed
