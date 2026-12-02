@@ -179,9 +179,13 @@ public sealed class AssemblyRewriter
             var targetType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == rule.TargetType)
                 ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");
 
-            var targetMethod = FindMatchingMethod(targetType, rule.TargetMethod, rule.SourceParameterTypes, rule.GenericParameterCount)
+            var expectedTargetParams = rule.IsInstanceMethod
+                ? [rule.SourceType, .. rule.SourceParameterTypes]
+                : rule.SourceParameterTypes;
+
+            var targetMethod = FindMatchingMethod(targetType, rule.TargetMethod, expectedTargetParams, rule.GenericParameterCount)
                 ?? throw new InvalidOperationException(
-                    $"Target hook method '{rule.TargetType}.{rule.TargetMethod}({string.Join(", ", rule.SourceParameterTypes)})' not found in Faultline assembly.");
+                    $"Target hook method '{rule.TargetType}.{rule.TargetMethod}({string.Join(", ", expectedTargetParams)})' not found in Faultline assembly.");
 
             var key = new RuleKey(
                 rule.SourceType,
@@ -264,7 +268,7 @@ public sealed class AssemblyRewriter
             {
                 if (TryBuildKey(methodRef, isNewObj, out var key) && rules.TryGetValue(key, out var replacement))
                 {
-                    if (isNewObj)
+                    if (isNewObj || instruction.OpCode == CilOpCodes.Callvirt)
                     {
                         instruction.OpCode = CilOpCodes.Call;
                     }

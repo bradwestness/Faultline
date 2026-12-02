@@ -8,6 +8,7 @@ public sealed record RewriteRule(
     string[] SourceParameterTypes,
     int GenericParameterCount,
     bool IsConstructor,
+    bool IsInstanceMethod,
     string TargetType,
     string TargetMethod);
 
@@ -48,6 +49,14 @@ public static class DefaultRewriteRules
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+
+        // Cancellation timers
+        InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
+        InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
+
+        // Networking / HTTP
+        Ctor("System.Net.Http.SocketsHttpHandler", [], "Faultline.Interception.SimNetworkHooks", "CreateSocketsHttpHandler"),
+        Ctor("System.Net.Http.HttpClient", [], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
     ];
 
     public static string FormatTypeSignature(TypeSignature signature) => signature switch
@@ -68,7 +77,15 @@ public static class DefaultRewriteRules
         string[] paramTypes,
         string targetType,
         string targetMethod)
-        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, targetType, targetMethod);
+        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: false, targetType, targetMethod);
+
+    private static RewriteRule InstanceCall(
+        string sourceType,
+        string sourceMethod,
+        string[] paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod);
 
     private static RewriteRule GenericCall(
         string sourceType,
@@ -77,12 +94,12 @@ public static class DefaultRewriteRules
         string[] paramTypes,
         string targetType,
         string targetMethod)
-        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, targetType, targetMethod);
+        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: false, targetType, targetMethod);
 
     private static RewriteRule Ctor(
         string sourceType,
         string[] paramTypes,
         string targetType,
         string targetMethod)
-        => new(sourceType, ".ctor", paramTypes, GenericParameterCount: 0, IsConstructor: true, targetType, targetMethod);
+        => new(sourceType, ".ctor", paramTypes, GenericParameterCount: 0, IsConstructor: true, IsInstanceMethod: false, targetType, targetMethod);
 }

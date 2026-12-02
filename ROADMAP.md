@@ -22,14 +22,13 @@ This document tracks the planned milestones for **Faultline**, a deterministic s
 - [x] Automatic post-build MSBuild integration (`build/Faultline.targets`)
 - [x] End-to-end verification against a zero-Faultline-dependency `Faultline.TestSubject` assembly
 
-## Milestone 3 — Virtual Network & Fault Injection *(Next)*
+## Milestone 3 — Virtual Network & Fault Injection *(Completed)*
 
-- [ ] In-memory virtual network (`SimNetwork`) with per-link latency, jitter, packet drop, duplication, and reordering
-- [ ] Symmetric and asymmetric network partitions (`Partition(hostA, hostB)`, `Heal`, `HealAll`)
-- [ ] In-memory `SimStream` with TCP-like backpressure and abrupt reset on `SimHost.Crash()`
-- [ ] IL interception for `SocketsHttpHandler` (`ConnectCallback`), `TcpClient`, and `TcpListener`
-- [ ] `CancellationTokenSource.CancelAfter` and `PeriodicTimer` IL interception
-- [ ] Multi-node distributed sample (e.g., Raft / consensus or leader election) running unmodified under Faultline
+- [x] In-memory virtual network (`SimNetwork`, `SimLinkConfig`) with per-link latency, jitter, and packet drop probability
+- [x] Symmetric and asymmetric network partitions (`Partition`, `PartitionOneWay`, `Isolate`, `Heal`, `HealAll`)
+- [x] In-memory FIFO `SimStream` & `SimListener` with abrupt TCP RST on `SimHost.Crash()` and port rebind on `Restart()`
+- [x] Deterministic single-threaded `SimHttpMessageHandler` + IL interception for `new HttpClient()` and `new SocketsHttpHandler()`
+- [x] `CancellationTokenSource.CancelAfter` IL interception (instance-method rewriting support in `Faultline.Rewriter`)
 
 ## Milestone 4 — Test Runner Ergonomics & Safety Analyzers
 

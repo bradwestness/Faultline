@@ -1,3 +1,5 @@
+using Faultline.Network;
+
 namespace Faultline;
 
 /// <summary>
@@ -11,7 +13,8 @@ public sealed class SimWorld
     public SimWorld(SimWorldOptions? options = null)
     {
         Options = options ?? new SimWorldOptions();
-        Engine = new SimEngine(Options);
+        Engine = new SimEngine(Options) { World = this };
+        Network = new SimNetwork(this, Engine);
     }
 
     public SimWorld(ulong seed)
@@ -22,6 +25,8 @@ public sealed class SimWorld
     public SimWorldOptions Options { get; }
 
     public SimEngine Engine { get; }
+
+    public SimNetwork Network { get; }
 
     public ulong Seed => Engine.Seed;
 

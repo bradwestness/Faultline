@@ -33,7 +33,7 @@ Inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationD
 
 - [x] **Milestone 1:** Deterministic discrete-event core (`SimWorld`, `SimEngine`, `SimHost`, `SimClock` / `TimeProvider`, `Xoshiro256StarStar` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, deadlock detection, and interception hooks).
 - [x] **Milestone 2:** MSBuild IL rewriter (`AsmResolver`) for `DateTime`, `DateTimeOffset`, `Stopwatch`, `Environment.TickCount64`, `TimeProvider.System`, `Task.Delay`, `Task.Run`, `ThreadPool.QueueUserWorkItem`, `Random.Shared`, `new Random()`, `Guid.NewGuid()`, and `Guid.CreateVersion7()`.
-- [ ] **Milestone 3:** In-memory virtual network (`SimNetwork`, `SimStream`, `TcpClient`/`TcpListener` + `SocketsHttpHandler` interception, partitions, latency/drops, crash/restart).
+- [x] **Milestone 3:** In-memory virtual network (`SimNetwork`, `SimStream`, `SimListener`, `SimHttpMessageHandler`, `HttpClient` / `SocketsHttpHandler` / `CancellationTokenSource.CancelAfter` interception, partitions, latency/drops, crash TCP RST).
 - [ ] **Milestone 4:** `[SimTest]` multi-seed runner, trace export, and Roslyn non-determinism analyzers.
 
 ## Quick Example (Milestone 1)

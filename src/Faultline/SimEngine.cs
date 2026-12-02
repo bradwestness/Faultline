@@ -55,6 +55,8 @@ public sealed class SimEngine
 
     public SimClock Clock { get; }
 
+    internal SimWorld? World { get; set; }
+
     internal TaskScheduler TaskScheduler => _taskScheduler;
 
     internal void EnqueueReady(SimHost? host, Action callback)
@@ -286,7 +288,7 @@ public sealed class SimEngine
     /// synchronously on the simulation thread while <c>await</c> continuations that captured
     /// <see cref="_syncContext"/> are forced to post back into <see cref="_readyQueue"/>.
     /// </summary>
-    private static void CompleteDeterministically(Action complete)
+    internal static void CompleteDeterministically(Action complete)
     {
         var previousSyncCtx = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);

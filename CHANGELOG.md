@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Milestone 1 (Deterministic Core):** `SimWorld`, `SimEngine`, `SimHost`, `SimClock` (`TimeProvider`), `SimRandom` (`Xoshiro256**`), deterministic `TaskScheduler` + `SynchronizationContext`, `SimContext` (`AsyncLocal<SimHost>`), deadlock/timeout detection, and interception hooks (`SimTimeHooks`, `SimRandomHooks`, `SimSchedulerHooks`).
 - **Milestone 2 (IL Rewriter):** `Faultline.Rewriter` powered by `AsmResolver.DotNet`, idempotent `[FaultlineRewrittenAttribute]` marking, `build/Faultline.targets` MSBuild post-build integration, and zero-dependency `Faultline.TestSubject` end-to-end tests.
+- **Milestone 3 (Virtual Network & Fault Injection):** `SimNetwork`, `SimLinkConfig`, FIFO `SimStream`, `SimListener`, `SimHttpMessageHandler`, symmetric/asymmetric partitions (`Partition`, `PartitionOneWay`, `Isolate`, `Heal`, `HealAll`), host crash TCP RST, and IL interception for `new HttpClient()`, `new SocketsHttpHandler()`, and `CancellationTokenSource.CancelAfter`.
 - **Repository Hygiene:** `.editorconfig` with strict formatting and complexity guardrails (`CA1502`, `CA1505`, `CA1506`), Central Package Management (`Directory.Packages.props`), `CONTRIBUTING.md`, `ROADMAP.md`, `SECURITY.md`, and GitHub Actions workflows (`ci.yml`, `release.yml` with OIDC NuGet trusted publishing, `codeql.yml`).
 
 [Unreleased]: https://github.com/bradwestness/Faultline/commits/main

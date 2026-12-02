@@ -55,4 +55,34 @@ public static class SimTimeHooks
 
         return Task.Delay(delay, cancellationToken);
     }
+
+    public static void CancelAfter(CancellationTokenSource cts, int millisecondsDelay)
+        => CancelAfter(cts, TimeSpan.FromMilliseconds(millisecondsDelay));
+
+    public static void CancelAfter(CancellationTokenSource cts, TimeSpan delay)
+    {
+        ArgumentNullException.ThrowIfNull(cts);
+
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            var host = SimContext.CurrentHost;
+            engine.ScheduleTimer(delay, host, () =>
+            {
+                try
+                {
+                    if (!cts.IsCancellationRequested)
+                    {
+                        SimEngine.CompleteDeterministically(cts.Cancel);
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    // CTS was disposed before the simulated timer fired.
+                }
+            });
+            return;
+        }
+
+        cts.CancelAfter(delay);
+    }
 }

@@ -1,0 +1,187 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+namespace Faultline.Network;
+
+/// <summary>
+/// A 100% deterministic, single-threaded HTTP/1.1 <see cref="HttpMessageHandler"/> that executes
+/// requests directly over <see cref="SimNetwork"/> and <see cref="SimStream"/> without spawning
+/// background <see cref="ThreadPool"/> connection-pool threads or real wall-clock timers.
+/// </summary>
+public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = null) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.RequestUri is null)
+        {
+            throw new InvalidOperationException("RequestUri must be specified.");
+        }
+
+        var caller = SimContext.CurrentHost ?? originHost
+            ?? throw new InvalidOperationException(
+                "Cannot send a simulated HTTP request outside a SimHost. Run the client inside sim.AddHost(...).");
+
+        var tcs = new TaskCompletionSource<HttpResponseMessage>();
+        _ = ExecuteSendAsync(caller, request, tcs, cancellationToken);
+        return tcs.Task;
+    }
+
+    private async Task ExecuteSendAsync(
+        SimHost caller,
+        HttpRequestMessage request,
+        TaskCompletionSource<HttpResponseMessage> tcs,
+        CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri!;
+        try
+        {
+            using var stream = await world.Network.ConnectAsync(caller, uri.Host, uri.Port, cancellationToken);
+            var requestBytes = await BuildRequestBytesAsync(request, uri, cancellationToken);
+            await stream.WriteAsync(requestBytes, cancellationToken);
+
+            var responseBytes = await ReadAllBytesAsync(stream, cancellationToken);
+            var response = ParseResponse(responseBytes, request);
+            SimEngine.CompleteDeterministically(() => tcs.TrySetResult(response));
+        }
+        catch (OperationCanceledException oce)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
+        }
+        catch (SocketException ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(new HttpRequestException(ex.Message, ex)));
+        }
+        catch (IOException ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(new HttpRequestException(ex.Message, ex)));
+        }
+        catch (Exception ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(ex));
+        }
+    }
+
+    private static async Task<byte[]> BuildRequestBytesAsync(
+        HttpRequestMessage request,
+        Uri uri,
+        CancellationToken cancellationToken)
+    {
+        var body = request.Content is not null
+            ? await request.Content.ReadAsByteArrayAsync(cancellationToken)
+            : [];
+
+        var sb = new StringBuilder();
+        sb.Append(request.Method.Method).Append(' ').Append(uri.PathAndQuery).Append(" HTTP/1.1\r\n");
+        sb.Append("Host: ").Append(uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}").Append("\r\n");
+        sb.Append("Connection: close\r\n");
+
+        foreach (var header in request.Headers)
+        {
+            sb.Append(header.Key).Append(": ").Append(string.Join(", ", header.Value)).Append("\r\n");
+        }
+
+        if (request.Content is not null)
+        {
+            foreach (var header in request.Content.Headers)
+            {
+                sb.Append(header.Key).Append(": ").Append(string.Join(", ", header.Value)).Append("\r\n");
+            }
+
+            if (!request.Content.Headers.Contains("Content-Length"))
+            {
+                sb.Append("Content-Length: ").Append(body.Length).Append("\r\n");
+            }
+        }
+
+        sb.Append("\r\n");
+        var headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
+        if (body.Length == 0)
+        {
+            return headerBytes;
+        }
+
+        var combined = new byte[headerBytes.Length + body.Length];
+        headerBytes.CopyTo(combined, 0);
+        body.CopyTo(combined, headerBytes.Length);
+        return combined;
+    }
+
+    private static async Task<byte[]> ReadAllBytesAsync(SimStream stream, CancellationToken cancellationToken)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[4096];
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        return ms.ToArray();
+    }
+
+    private static HttpResponseMessage ParseResponse(byte[] rawBytes, HttpRequestMessage request)
+    {
+        var separatorIndex = FindHeaderBodySeparator(rawBytes);
+        if (separatorIndex < 0)
+        {
+            throw new HttpRequestException("Malformed HTTP/1.1 response: missing header terminator.");
+        }
+
+        var headerText = Encoding.ASCII.GetString(rawBytes, 0, separatorIndex);
+        var lines = headerText.Split("\r\n", StringSplitOptions.None);
+        var statusParts = lines[0].Split(' ', 3);
+        if (statusParts.Length < 2 || !int.TryParse(statusParts[1], out var statusCode))
+        {
+            throw new HttpRequestException($"Malformed HTTP/1.1 status line: '{lines[0]}'.");
+        }
+
+        var bodyStart = separatorIndex + 4;
+        var bodyBytes = rawBytes[bodyStart..];
+        var response = new HttpResponseMessage((HttpStatusCode)statusCode)
+        {
+            RequestMessage = request,
+            ReasonPhrase = statusParts.Length == 3 ? statusParts[2] : null,
+            Content = new ByteArrayContent(bodyBytes),
+        };
+
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var colon = lines[i].IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0)
+            {
+                continue;
+            }
+
+            var name = lines[i][..colon].Trim();
+            var value = lines[i][(colon + 1)..].Trim();
+            if (!response.Headers.TryAddWithoutValidation(name, value))
+            {
+                response.Content.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+
+        return response;
+    }
+
+    private static int FindHeaderBodySeparator(ReadOnlySpan<byte> data)
+    {
+        for (var i = 0; i <= data.Length - 4; i++)
+        {
+            if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

@@ -1,0 +1,100 @@
+namespace Faultline.Network;
+
+/// <summary>
+/// Virtual TCP listener bound to a (<see cref="SimHost"/>, port) endpoint on <see cref="SimNetwork"/>.
+/// </summary>
+public sealed class SimListener : IDisposable
+{
+    private readonly SimEngine _engine;
+    private readonly SimNetwork _network;
+    private readonly SimHost _host;
+    private readonly Queue<SimStream> _pending = new();
+    private readonly Queue<TaskCompletionSource<SimStream>> _waiters = new();
+    private bool _disposed;
+
+    internal SimListener(SimEngine engine, SimNetwork network, SimHost host, int port)
+    {
+        _engine = engine;
+        _network = network;
+        _host = host;
+        Port = port;
+    }
+
+    public string HostName => _host.Name;
+
+    public int Port { get; }
+
+    public bool IsListening => !_disposed;
+
+    public Task<SimStream> AcceptAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_pending.TryDequeue(out var stream))
+        {
+            return Task.FromResult(stream);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<SimStream>(cancellationToken);
+        }
+
+        var tcs = new TaskCompletionSource<SimStream>();
+        _waiters.Enqueue(tcs);
+
+        if (cancellationToken.CanBeCanceled)
+        {
+            cancellationToken.Register(() =>
+                _engine.EnqueueReady(_host, () =>
+                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken))));
+        }
+
+        return tcs.Task;
+    }
+
+    internal void EnqueueIncoming(SimStream serverStream)
+    {
+        if (_disposed)
+        {
+            serverStream.Abort();
+            return;
+        }
+
+        while (_waiters.TryDequeue(out var waiter))
+        {
+            if (waiter.Task.IsCompleted)
+            {
+                continue;
+            }
+
+            SimEngine.CompleteDeterministically(() => waiter.TrySetResult(serverStream));
+            return;
+        }
+
+        _pending.Enqueue(serverStream);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _network.UnbindListener(this);
+        _host.UntrackListener(this);
+
+        while (_pending.TryDequeue(out var stream))
+        {
+            stream.Abort();
+        }
+
+        while (_waiters.TryDequeue(out var waiter))
+        {
+            SimEngine.CompleteDeterministically(() =>
+                waiter.TrySetException(new ObjectDisposedException(nameof(SimListener))));
+        }
+    }
+}

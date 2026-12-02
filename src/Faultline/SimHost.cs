@@ -1,13 +1,17 @@
+using Faultline.Network;
+
 namespace Faultline;
 
 /// <summary>
 /// Represents a virtual node/host executing inside a <see cref="SimWorld"/>,
-/// with its own virtual clock, deterministic PRNG, and crash/restart lifecycle.
+/// with its own virtual clock, deterministic PRNG, virtual network endpoints, and crash/restart lifecycle.
 /// </summary>
 public sealed class SimHost : IDisposable
 {
     private readonly SimEngine _engine;
     private readonly Func<SimHost, Task>? _entrypoint;
+    private readonly List<SimStream> _activeStreams = [];
+    private readonly List<SimListener> _activeListeners = [];
     private CancellationTokenSource _shutdownCts = new();
     private Task? _runningTask;
     private bool _disposed;
@@ -34,6 +38,14 @@ public sealed class SimHost : IDisposable
 
     public CancellationToken ShutdownToken => _shutdownCts.Token;
 
+    public SimListener Listen(int port)
+        => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
+            .Network.Listen(this, port);
+
+    public Task<SimStream> ConnectAsync(string targetHostName, int port, CancellationToken cancellationToken = default)
+        => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
+            .Network.ConnectAsync(this, targetHostName, port, cancellationToken);
+
     public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.CanBeCanceled)
@@ -54,7 +66,8 @@ public sealed class SimHost : IDisposable
     public Task<T> RunTaskAsync<T>(Func<Task<T>> action) => _engine.StartHostTask(this, action);
 
     /// <summary>
-    /// Simulates an abrupt host crash by cancelling its shutdown token.
+    /// Simulates an abrupt host crash by cancelling its shutdown token, unbinding all listeners,
+    /// and sending TCP RST to all active connections.
     /// </summary>
     public void Crash()
     {
@@ -64,6 +77,7 @@ public sealed class SimHost : IDisposable
         }
 
         IsRunning = false;
+        CloseNetworkResources(abortStreams: true);
         _shutdownCts.Cancel();
     }
 
@@ -86,6 +100,14 @@ public sealed class SimHost : IDisposable
         _shutdownCts = new CancellationTokenSource();
         Start();
     }
+
+    internal void TrackStream(SimStream stream) => _activeStreams.Add(stream);
+
+    internal void UntrackStream(SimStream stream) => _activeStreams.Remove(stream);
+
+    internal void TrackListener(SimListener listener) => _activeListeners.Add(listener);
+
+    internal void UntrackListener(SimListener listener) => _activeListeners.Remove(listener);
 
     internal void Start()
     {
@@ -124,6 +146,31 @@ public sealed class SimHost : IDisposable
 
         _disposed = true;
         IsRunning = false;
+        CloseNetworkResources(abortStreams: false);
         _shutdownCts.Dispose();
+    }
+
+    private void CloseNetworkResources(bool abortStreams)
+    {
+        foreach (var listener in _activeListeners.ToArray())
+        {
+            listener.Dispose();
+        }
+
+        _activeListeners.Clear();
+
+        foreach (var stream in _activeStreams.ToArray())
+        {
+            if (abortStreams)
+            {
+                stream.Abort();
+            }
+            else
+            {
+                stream.Dispose();
+            }
+        }
+
+        _activeStreams.Clear();
     }
 }
