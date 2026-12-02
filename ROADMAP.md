@@ -15,4 +15,4 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Later
 
-- **NuGet `v0.2.0` release** — Publish all six packages (`Faultline`, `Faultline.AspNetCore`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`, `Faultline.Tool`) with `.NET 10` + `.NET 11` multi-targeting and Runtime Async support.
+- **NuGet `v1.0.0` GA release** — Stable public API freeze across all packages (`Faultline`, `Faultline.AspNetCore`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`, `Faultline.Tool`) once full MadSim parity is reached.

@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Added
-- **`Faultline.Tool` (`dotnet tool`):** Added `faultline audit <path> [--format text|json]`, `faultline inspect <assembly.dll>`, and `faultline rewrite` CLI commands.
-- **Ferrous Analyzers & API Reference Docs:** Enabled `Ferrous.Analyzers` (`DevelopmentDependency=true`) across `src/` (catching and fixing culture-dependent `int.TryParse`, mutable static arrays, unchecked enum casts, and unawaited tasks) and wired `Ferrous.Tool` (`dotnet fe doc`) into `publish-docs.yml` to publish `https://faultline.westness.cc/api/`.
-- **Multi-Targeting (`net10.0;net11.0`) & `.NET 11` Runtime Async:** Multi-targeted `Faultline`, `Faultline.Testing`, `samples/`, and tests across `net10.0;net11.0` with `runtime-async=on` enabled automatically on `net11.0` via `Directory.Build.targets`, verified across all 80 tests on both runtimes.
-- **Clock Drift Rates & `FL0005`–`FL0007` Analyzers:** Added per-host ppm linear clock drift (`SimClock.DriftPpm` and `clockDriftPpm` on `SimWorld.AddHost`) plus Roslyn determinism analyzers `FL0005` (`unsafe` blocks), `FL0006` (`GC.Collect` & finalizers), and `FL0007` (`ConfigureAwait(false)`).
-- **UDP, Rich Network Faults, `System.IO.File` Interception & `Faultline.AspNetCore`:** Added `SimUdpSocket` (datagrams, out-of-order delivery, `SetDuplicateRate`, `SetBandwidth` serialization throttling), transparent `System.IO.File` IL interception (`SimFileHooks`), zero-allocation `SimStream.ReadAsync` waiter completion for `PipeReader`/Kestrel compatibility, and `Faultline.AspNetCore` (`SimConnectionListenerFactory`, `SimConnectionListener`, `SimConnectionContext`, `AddFaultlineTransport`).
+- **`Faultline.AspNetCore`:** Kestrel virtual transport (`SimConnectionListenerFactory`, `SimConnectionListener`, `SimConnectionContext`, `services.AddFaultlineTransport(host)`) for running ASP.NET Core servers over `SimNetwork`, backed by zero-allocation `SimStream.ReadAsync` waiter completion for `PipeReader`/Kestrel compatibility.
+- **`Faultline.Tool` (`dotnet tool`):** Global CLI (`faultline audit <path> [--format text|json]`, `faultline inspect <assembly.dll>`, `faultline rewrite`).
+- **Multi-Targeting (`net10.0;net11.0`) & `.NET 11` Runtime Async:** Multi-targeted `Faultline`, `Faultline.AspNetCore`, `Faultline.Testing`, `samples/`, and tests across `net10.0;net11.0` with `runtime-async=on` enabled automatically on `net11.0` via `Directory.Build.targets`.
+- **UDP Datagrams & Rich Network Faults:** Added `SimUdpSocket` (`host.BindUdp(port)`, `SendToAsync`, `ReceiveFromAsync`, automatic crash cleanup), out-of-order datagram delivery, `SimNetwork.SetDuplicateRate`, and `SimNetwork.SetBandwidth` deterministic serialization delay.
+- **Transparent `System.IO.File` IL Interception:** Added `SimFileHooks` and rewriter rules for `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, and `Delete`.
+- **Clock Drift Rates:** Added per-host linear ppm clock drift (`SimClock.DriftPpm` and `clockDriftPpm` on `SimWorld.AddHost`).
+- **Additional Roslyn Analyzers (`FL0005`–`FL0007`):** Added `FL0005` (`unsafe` blocks), `FL0006` (`GC.Collect` & finalizers), and `FL0007` (`ConfigureAwait(false)`).
+- **Build Hygiene & API Docs:** Enabled `Ferrous.Analyzers` (`DevelopmentDependency=true`) across `src/`, enforced a **90.0%** per-package line-coverage floor across all 6 packages in CI, and wired `Ferrous.Tool` (`dotnet fe doc`) into `publish-docs.yml` to publish `https://faultline.westness.cc/api/`.
 
 ## [0.1.0] - 2026-12-02
 
@@ -25,5 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bradwestness/Faultline/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bradwestness/Faultline/releases/tag/v0.1.0

@@ -11,3 +11,13 @@ FL0001 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0002 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0003 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0004 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+
+## Release 0.2.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+FL0005 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+FL0006 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+FL0007 | Faultline.Determinism | Warning | NonDeterminismAnalyzer
