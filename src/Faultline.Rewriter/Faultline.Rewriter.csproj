@@ -3,10 +3,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <Description>AsmResolver-based IL rewriter for Faultline deterministic simulation testing in .NET.</Description>
+    <PackageTags>deterministic;simulation;testing;il-rewriter;asmresolver;faultline</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="AsmResolver.DotNet" Version="6.1.0" />
+    <PackageReference Include="AsmResolver.DotNet" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
 </Project>

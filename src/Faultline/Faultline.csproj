@@ -2,8 +2,13 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <Description>Deterministic simulation testing (DST) runtime for .NET — single-threaded discrete-event scheduler, virtual clock, seeded PRNG, and multi-host fault injection.</Description>
+    <PackageTags>deterministic;simulation;testing;dst;distributed-systems;madsim;concurrency</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
 </Project>

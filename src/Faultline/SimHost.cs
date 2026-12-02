@@ -4,12 +4,13 @@ namespace Faultline;
 /// Represents a virtual node/host executing inside a <see cref="SimWorld"/>,
 /// with its own virtual clock, deterministic PRNG, and crash/restart lifecycle.
 /// </summary>
-public sealed class SimHost
+public sealed class SimHost : IDisposable
 {
     private readonly SimEngine _engine;
     private readonly Func<SimHost, Task>? _entrypoint;
     private CancellationTokenSource _shutdownCts = new();
     private Task? _runningTask;
+    private bool _disposed;
 
     internal SimHost(SimEngine engine, int hostId, string name, Func<SimHost, Task>? entrypoint, TimeSpan clockOffset)
     {
@@ -113,4 +114,16 @@ public sealed class SimHost
     }
 
     internal Task? RunningTask => _runningTask;
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        IsRunning = false;
+        _shutdownCts.Dispose();
+    }
 }
