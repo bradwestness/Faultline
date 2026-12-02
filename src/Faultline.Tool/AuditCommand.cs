@@ -49,7 +49,7 @@ public static class AuditCommand
         output.WriteLine($"Faultline Audit: scanned {fileCount} file(s) in '{targetPath}'");
         if (findings.IsEmpty)
         {
-            output.WriteLine("PASS: No non-deterministic escapes (FL0001-FL0004) detected.");
+            output.WriteLine("PASS: No non-deterministic escapes (FL0001-FL0007) detected.");
             return;
         }
 
