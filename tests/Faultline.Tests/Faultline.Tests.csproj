@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\Faultline.Analyzers\Faultline.Analyzers.csproj" />
     <ProjectReference Include="..\..\samples\Faultline.Samples.LeaderElection\Faultline.Samples.LeaderElection.csproj" />
     <ProjectReference Include="..\..\samples\Faultline.Samples.WriteAheadLog\Faultline.Samples.WriteAheadLog.csproj" />
+    <ProjectReference Include="..\..\src\Faultline.Tool\Faultline.Tool.csproj" />
   </ItemGroup>
 
   <Import Project="..\..\build\Faultline.targets" />

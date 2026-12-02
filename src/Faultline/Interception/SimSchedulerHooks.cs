@@ -92,7 +92,14 @@ public static class SimSchedulerHooks
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var inner = function();
-                return inner is not null ? await inner : default!;
+                if (inner is not null)
+                {
+                    return await inner;
+                }
+
+#pragma warning disable FE0406 // Matches Task.Run<T>(Func<Task<T>?>) semantics when delegate returns null
+                return default!;
+#pragma warning restore FE0406
             });
         }
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AsmResolver.DotNet;
 using AsmResolver.DotNet.Code.Cil;
 using AsmResolver.DotNet.Signatures;
@@ -19,7 +20,7 @@ public sealed class AssemblyRewriter
 {
     private const string RewrittenAttributeFullName = "Faultline.Interception.FaultlineRewrittenAttribute";
 
-    private static readonly string[] DefaultExcludedPrefixes =
+    private static readonly ImmutableArray<string> DefaultExcludedPrefixes =
     [
         "System.",
         "Microsoft.",
@@ -179,7 +180,7 @@ public sealed class AssemblyRewriter
             var targetType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == rule.TargetType)
                 ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");
 
-            var expectedTargetParams = rule.IsInstanceMethod
+            ImmutableArray<string> expectedTargetParams = rule.IsInstanceMethod
                 ? [rule.SourceType, .. rule.SourceParameterTypes]
                 : rule.SourceParameterTypes;
 
@@ -203,7 +204,7 @@ public sealed class AssemblyRewriter
     private static MethodDefinition? FindMatchingMethod(
         TypeDefinition type,
         string methodName,
-        string[] expectedParamTypes,
+        ImmutableArray<string> expectedParamTypes,
         int genericParamCount)
     {
         foreach (var method in type.Methods)

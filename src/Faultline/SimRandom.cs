@@ -1,3 +1,4 @@
+#pragma warning disable FE0415 // Bit-level PRNG arithmetic and bounded narrowing conversions are intentional
 using System.Buffers.Binary;
 using System.Numerics;
 

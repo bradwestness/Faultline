@@ -48,6 +48,7 @@ jobs:
               "Faultline.Rewriter": 90.0,
               "Faultline.Testing": 90.0,
               "Faultline.Analyzers": 90.0,
+              "Faultline.Tool": 90.0,
           }
           best = {}
           for f in glob.glob("./TestResults/coverage/**/coverage.cobertura.xml", recursive=True):
@@ -76,3 +77,4 @@ jobs:
           dotnet pack src/Faultline.Rewriter/Faultline.Rewriter.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Testing/Faultline.Testing.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj --configuration Release --no-build --output ./artifacts
+          dotnet pack src/Faultline.Tool/Faultline.Tool.csproj --configuration Release --no-build --output ./artifacts

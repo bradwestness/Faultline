@@ -128,7 +128,7 @@ public sealed class SimEngine
         var tcs = new TaskCompletionSource();
         EnqueueReady(host, () =>
         {
-            _taskFactory.StartNew(async () =>
+            _ = _taskFactory.StartNew(async () =>
             {
                 try
                 {
@@ -153,7 +153,7 @@ public sealed class SimEngine
         var tcs = new TaskCompletionSource<T>();
         EnqueueReady(host, () =>
         {
-            _taskFactory.StartNew(async () =>
+            _ = _taskFactory.StartNew(async () =>
             {
                 try
                 {
@@ -191,7 +191,7 @@ public sealed class SimEngine
 
         try
         {
-            Task<T> rootTask = null!;
+            Task<T> rootTask;
             using (SimContext.Enter(this, host: null))
             {
                 rootTask = _taskFactory.StartNew(scenario).Unwrap();

@@ -8,6 +8,7 @@ namespace Faultline.Interception;
 /// </summary>
 public static class SimTimeHooks
 {
+#pragma warning disable FE0445 // Intentional BCL pass-through outside simulation
     public static DateTime GetUtcNow()
         => SimContext.CurrentHost?.Clock.UtcNow
         ?? SimContext.CurrentEngine?.Clock.UtcNow
@@ -21,6 +22,7 @@ public static class SimTimeHooks
         => SimContext.CurrentHost?.Clock.GetUtcNow()
         ?? SimContext.CurrentEngine?.Clock.GetUtcNow()
         ?? DateTimeOffset.UtcNow;
+#pragma warning restore FE0445
 
     public static DateTimeOffset GetDateTimeOffsetNow() => GetDateTimeOffsetUtcNow();
 
@@ -29,12 +31,14 @@ public static class SimTimeHooks
         ?? SimContext.CurrentEngine?.Clock.GetTimestamp()
         ?? Stopwatch.GetTimestamp();
 
+#pragma warning disable FE0415 // Intentional millisecond truncation matching Environment.TickCount64/TickCount
     public static long GetTickCount64()
         => SimContext.CurrentEngine is { } engine
             ? (long)engine.Elapsed.TotalMilliseconds
             : Environment.TickCount64;
 
     public static int GetTickCount() => unchecked((int)GetTickCount64());
+#pragma warning restore FE0415
 
     public static TimeProvider GetSystemTimeProvider()
         => (TimeProvider?)SimContext.CurrentHost?.Clock
@@ -99,7 +103,7 @@ public static class SimTimeHooks
                 }
                 catch (ObjectDisposedException)
                 {
-                    // CTS was disposed before the simulated timer fired.
+                    engine.RecordTrace(host?.Name, "timer", "CancelAfter skipped (CTS disposed)");
                 }
             });
             return;

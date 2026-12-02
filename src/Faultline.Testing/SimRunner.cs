@@ -63,7 +63,7 @@ public static class SimRunner
 
         for (var i = 0; i < seedCount; i++)
         {
-            var seed = startSeed + (ulong)i;
+            var seed = startSeed + checked((ulong)i);
             var options = (baseOptions ?? new SimWorldOptions()) with { Seed = seed };
             var world = new SimWorld(options);
 

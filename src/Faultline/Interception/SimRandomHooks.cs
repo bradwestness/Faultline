@@ -1,3 +1,4 @@
+#pragma warning disable FE0415 // Intentional bit-packing for UUIDv7 and float narrowing for Random.NextSingle
 using System.Security.Cryptography;
 
 namespace Faultline.Interception;

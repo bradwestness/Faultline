@@ -1,9 +1,10 @@
-name: Publish Site
+name: Publish Site & API Docs
 
 on:
   push:
     branches: [main, master]
     paths:
+      - 'src/**'
       - 'site/**'
       - 'assets/**'
       - '.github/workflows/publish-docs.yml'
@@ -25,7 +26,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Assemble Site
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Install Ferrous.Tool
+        run: dotnet tool install --global Ferrous.Tool --version 3.4.0
+
+      - name: Assemble Site & Generate API Docs
         run: |
           mkdir -p ./site-dist/assets
           cp -r ./site/* ./site-dist/
@@ -33,6 +45,7 @@ jobs:
             cp -r ./assets/* ./site-dist/assets/
           fi
           echo "faultline.westness.cc" > ./site-dist/CNAME
+          dotnet fe doc ./src --output ./site-dist/api --title "Faultline API Reference" --logo ./assets/icon.png
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

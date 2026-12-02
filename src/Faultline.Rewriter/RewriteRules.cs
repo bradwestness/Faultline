@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AsmResolver.DotNet.Signatures;
 
 namespace Faultline.Rewriter;
@@ -5,7 +6,7 @@ namespace Faultline.Rewriter;
 public sealed record RewriteRule(
     string SourceType,
     string SourceMethod,
-    string[] SourceParameterTypes,
+    ImmutableArray<string> SourceParameterTypes,
     int GenericParameterCount,
     bool IsConstructor,
     bool IsInstanceMethod,
@@ -81,7 +82,7 @@ public static class DefaultRewriteRules
     private static RewriteRule Call(
         string sourceType,
         string sourceMethod,
-        string[] paramTypes,
+        ImmutableArray<string> paramTypes,
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: false, targetType, targetMethod);
@@ -89,7 +90,7 @@ public static class DefaultRewriteRules
     private static RewriteRule InstanceCall(
         string sourceType,
         string sourceMethod,
-        string[] paramTypes,
+        ImmutableArray<string> paramTypes,
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod);
@@ -98,14 +99,14 @@ public static class DefaultRewriteRules
         string sourceType,
         string sourceMethod,
         int genericParamCount,
-        string[] paramTypes,
+        ImmutableArray<string> paramTypes,
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: false, targetType, targetMethod);
 
     private static RewriteRule Ctor(
         string sourceType,
-        string[] paramTypes,
+        ImmutableArray<string> paramTypes,
         string targetType,
         string targetMethod)
         => new(sourceType, ".ctor", paramTypes, GenericParameterCount: 0, IsConstructor: true, IsInstanceMethod: false, targetType, targetMethod);

@@ -45,7 +45,7 @@ public sealed class SimSeedsAttribute : DataAttribute
 
         for (var i = 0; i < Count; i++)
         {
-            yield return [Start + (ulong)i];
+            yield return [Start + checked((ulong)i)];
         }
     }
 }

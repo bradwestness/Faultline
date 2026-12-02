@@ -28,6 +28,7 @@ You don't know when a partition, clock skew, or crash will hit in production—y
 - `src/Faultline.Rewriter` — MSBuild-integrated IL rewriter (`AsmResolver`) to transparently redirect BCL time, randomness, scheduling, and networking calls in test builds.
 - `src/Faultline.Testing` — Multi-seed simulation runner (`SimRunner`) and xUnit `[SimSeeds]` data attribute.
 - `src/Faultline.Analyzers` — Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`, `Thread.Sleep`, P/Invoke).
+- `src/Faultline.Tool` — Global CLI tool (`dotnet tool install -g Faultline.Tool`) with `audit`, `inspect`, and `rewrite`.
 - `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`).
 - `tests/Faultline.Tests` — Unit, determinism, IL-rewriting, network, filesystem, analyzer, and sample verification tests.
 

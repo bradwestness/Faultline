@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -26,17 +27,17 @@ public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = 
                 "Cannot send a simulated HTTP request outside a SimHost. Run the client inside sim.AddHost(...).");
 
         var tcs = new TaskCompletionSource<HttpResponseMessage>();
-        _ = ExecuteSendAsync(caller, request, tcs, cancellationToken);
+        _ = ExecuteSendAsync(caller, request, request.RequestUri, tcs, cancellationToken);
         return tcs.Task;
     }
 
     private async Task ExecuteSendAsync(
         SimHost caller,
         HttpRequestMessage request,
+        Uri uri,
         TaskCompletionSource<HttpResponseMessage> tcs,
         CancellationToken cancellationToken)
     {
-        var uri = request.RequestUri!;
         try
         {
             using var stream = await world.Network.ConnectAsync(caller, uri.Host, uri.Port, cancellationToken);
@@ -139,14 +140,18 @@ public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = 
         var headerText = Encoding.ASCII.GetString(rawBytes, 0, separatorIndex);
         var lines = headerText.Split("\r\n", StringSplitOptions.None);
         var statusParts = lines[0].Split(' ', 3);
-        if (statusParts.Length < 2 || !int.TryParse(statusParts[1], out var statusCode))
+        if (statusParts.Length < 2 ||
+            !int.TryParse(statusParts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var statusCode) ||
+            !Enum.IsDefined(typeof(HttpStatusCode), statusCode))
         {
             throw new HttpRequestException($"Malformed HTTP/1.1 status line: '{lines[0]}'.");
         }
 
         var bodyStart = separatorIndex + 4;
         var bodyBytes = rawBytes[bodyStart..];
+#pragma warning disable FE0429 // Validated with Enum.IsDefined(typeof(HttpStatusCode), statusCode) above
         var response = new HttpResponseMessage((HttpStatusCode)statusCode)
+#pragma warning restore FE0429
         {
             RequestMessage = request,
             ReasonPhrase = statusParts.Length == 3 ? statusParts[2] : null,

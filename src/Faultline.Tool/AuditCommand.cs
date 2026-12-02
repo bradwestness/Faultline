@@ -1,0 +1,149 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Faultline.Analyzers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Faultline.Tool;
+
+public sealed record AuditFinding(string RuleId, string FilePath, int Line, string Message);
+
+public sealed record AuditReport(string Target, int FilesScanned, ImmutableArray<AuditFinding> Findings);
+
+[ExcludeFromCodeCoverage]
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization)]
+[JsonSerializable(typeof(AuditReport))]
+internal sealed partial class AuditJsonContext : JsonSerializerContext;
+
+public static class AuditCommand
+{
+    public static int Execute(string targetPath, string format, TextWriter output, TextWriter error)
+    {
+        var files = CollectSourceFiles(targetPath);
+        if (files.Count == 0)
+        {
+            error.WriteLine($"No C# source files found at '{targetPath}'.");
+            return 2;
+        }
+
+        var findings = AnalyzeFiles(files);
+        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            var report = new AuditReport(targetPath, files.Count, findings);
+            output.WriteLine(JsonSerializer.Serialize(report, AuditJsonContext.Default.AuditReport));
+        }
+        else
+        {
+            WriteTextReport(targetPath, files.Count, findings, output);
+        }
+
+        return findings.IsEmpty ? 0 : 1;
+    }
+
+    private static void WriteTextReport(string targetPath, int fileCount, ImmutableArray<AuditFinding> findings, TextWriter output)
+    {
+        output.WriteLine($"Faultline Audit: scanned {fileCount} file(s) in '{targetPath}'");
+        if (findings.IsEmpty)
+        {
+            output.WriteLine("PASS: No non-deterministic escapes (FL0001-FL0004) detected.");
+            return;
+        }
+
+        foreach (var finding in findings)
+        {
+            output.WriteLine($"  [{finding.RuleId}] {finding.FilePath}:{finding.Line} — {finding.Message}");
+        }
+
+        output.WriteLine($"FAIL: {findings.Length} non-deterministic escape(s) found.");
+    }
+
+    private static List<string> CollectSourceFiles(string targetPath)
+    {
+        if (File.Exists(targetPath))
+        {
+            return [targetPath];
+        }
+
+        if (!Directory.Exists(targetPath))
+        {
+            return [];
+        }
+
+        return Directory.EnumerateFiles(targetPath, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !IsBuildArtifactPath(path))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static bool IsBuildArtifactPath(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        return normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase)
+            || normalized.Contains("/bin/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ImmutableArray<AuditFinding> AnalyzeFiles(List<string> files)
+    {
+        var trees = new SyntaxTree[files.Count];
+        for (var i = 0; i < files.Count; i++)
+        {
+            trees[i] = CSharpSyntaxTree.ParseText(File.ReadAllText(files[i]), path: files[i]);
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "FaultlineAuditTarget",
+            trees,
+            LoadBclReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
+        var diagnostics = withAnalyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        return ToFindings(diagnostics);
+    }
+
+    private static ImmutableArray<AuditFinding> ToFindings(ImmutableArray<Diagnostic> diagnostics)
+    {
+        var findings = new List<AuditFinding>(diagnostics.Length);
+        foreach (var diagnostic in diagnostics)
+        {
+            var span = diagnostic.Location.GetLineSpan();
+            findings.Add(new AuditFinding(
+                diagnostic.Id,
+                span.Path,
+                span.StartLinePosition.Line + 1,
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+        }
+
+        findings.Sort(static (a, b) =>
+        {
+            var cmp = StringComparer.Ordinal.Compare(a.FilePath, b.FilePath);
+            return cmp != 0 ? cmp : a.Line.CompareTo(b.Line);
+        });
+
+        return [.. findings];
+    }
+
+    private static MetadataReference[] LoadBclReferences()
+    {
+        var tpa = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        var references = new List<MetadataReference>();
+        foreach (var path in tpa)
+        {
+            var name = Path.GetFileName(path);
+            if (name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("mscorlib.dll", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("netstandard.dll", StringComparison.OrdinalIgnoreCase))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        return [.. references];
+    }
+}

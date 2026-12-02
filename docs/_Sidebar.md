@@ -5,6 +5,7 @@
 - [[IL Rewriter|IL-Rewriter]]
 - [[Virtual Filesystem|Virtual-FileSystem]]
 - [[Analyzers|Analyzers]]
+- [[CLI Tool|CLI-Tool]]
 - [[Architecture|Architecture]]
 
 ---

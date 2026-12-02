@@ -71,6 +71,7 @@ jobs:
           dotnet pack src/Faultline.Rewriter/Faultline.Rewriter.csproj --configuration Release --no-build -p:Version=${{ steps.version.outputs.value }} --output ./artifacts
           dotnet pack src/Faultline.Testing/Faultline.Testing.csproj --configuration Release --no-build -p:Version=${{ steps.version.outputs.value }} --output ./artifacts
           dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj --configuration Release --no-build -p:Version=${{ steps.version.outputs.value }} --output ./artifacts
+          dotnet pack src/Faultline.Tool/Faultline.Tool.csproj --configuration Release --no-build -p:Version=${{ steps.version.outputs.value }} --output ./artifacts
 
       - name: Authenticate to NuGet.org (OIDC Trusted Publishing)
         if: steps.version.outputs.publish == 'true'

@@ -134,7 +134,7 @@ public sealed class SimHost : IDisposable
             }
             catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
             {
-                // Expected on host crash/shutdown.
+                _engine.RecordTrace(Name, "host", "stopped (cancelled)");
             }
             finally
             {

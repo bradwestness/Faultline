@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`Faultline.Tool` (`dotnet tool`):** Added `faultline audit <path> [--format text|json]`, `faultline inspect <assembly.dll>`, and `faultline rewrite` CLI commands.
+- **Ferrous Analyzers & API Reference Docs:** Enabled `Ferrous.Analyzers` (`DevelopmentDependency=true`) across `src/` (catching and fixing culture-dependent `int.TryParse`, mutable static arrays, unchecked enum casts, and unawaited tasks) and wired `Ferrous.Tool` (`dotnet fe doc`) into `publish-docs.yml` to publish `https://faultline.westness.cc/api/`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

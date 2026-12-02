@@ -70,16 +70,16 @@ public sealed class SimStream : Stream
 
         while (true)
         {
-            if (_currentChunk is not null && _currentOffset < _currentChunk.Length)
+            if (_currentChunk is { } chunk && _currentOffset < chunk.Length)
             {
-                return CopyFromCurrentChunk(buffer.Span);
+                return CopyFromCurrentChunk(chunk, buffer.Span);
             }
 
             if (_receiveQueue.TryDequeue(out var next))
             {
                 _currentChunk = next;
                 _currentOffset = 0;
-                return CopyFromCurrentChunk(buffer.Span);
+                return CopyFromCurrentChunk(next, buffer.Span);
             }
 
             if (_fault is not null)
@@ -260,14 +260,14 @@ public sealed class SimStream : Stream
         }
     }
 
-    private int CopyFromCurrentChunk(Span<byte> destination)
+    private int CopyFromCurrentChunk(byte[] chunk, Span<byte> destination)
     {
-        var remaining = _currentChunk!.Length - _currentOffset;
+        var remaining = chunk.Length - _currentOffset;
         var toCopy = Math.Min(remaining, destination.Length);
-        _currentChunk.AsSpan(_currentOffset, toCopy).CopyTo(destination);
+        chunk.AsSpan(_currentOffset, toCopy).CopyTo(destination);
         _currentOffset += toCopy;
 
-        if (_currentOffset >= _currentChunk.Length)
+        if (_currentOffset >= chunk.Length)
         {
             _currentChunk = null;
             _currentOffset = 0;
