@@ -12,7 +12,6 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 - **Packet reordering & duplication faults** — Extend `SimNetwork` with configurable packet duplication, out-of-order datagram delivery (`SimUdpSocket`), and bandwidth throttling.
 - **ASP.NET Core / Kestrel virtual transport** — Provide a `SimConnectionListenerFactory` (`IConnectionListenerFactory`) so real ASP.NET Core Minimal APIs and gRPC services run unmodified over `SimNetwork` in-process.
-- **Raise CI coverage floor to 90%** — Expand unit tests across `Faultline`, `Faultline.Rewriter`, and `Faultline.Testing` to bring every package to a 90% line-coverage floor.
 
 ## Later
 

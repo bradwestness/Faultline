@@ -44,9 +44,9 @@ jobs:
           import glob, sys, xml.etree.ElementTree as ET
 
           thresholds = {
-              "Faultline": 75.0,
-              "Faultline.Rewriter": 75.0,
-              "Faultline.Testing": 80.0,
+              "Faultline": 90.0,
+              "Faultline.Rewriter": 90.0,
+              "Faultline.Testing": 90.0,
               "Faultline.Analyzers": 90.0,
           }
           best = {}

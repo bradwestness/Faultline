@@ -38,6 +38,7 @@ Guidance for AI agents and contributors working in this repository.
    - Code metrics (`CA1502`, `CA1505`, `CA1506`) are enforced as build errors on `src/**/*.cs`.
    - Keep **one primary public type per file** and treat **~500 lines** as a soft ceiling—decompose by responsibility into distinct collaborating types rather than splitting a god class across `partial class` files.
 5. **Analyzer release tracking:** When adding or changing Roslyn analyzer rules in `src/Faultline.Analyzers/`, update `AnalyzerReleases.Unshipped.md` (and move entries to `AnalyzerReleases.Shipped.md` on release).
+6. **90% line coverage floor:** CI enforces a minimum **90.0%** line coverage on each of `Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, and `Faultline.Analyzers`. Keep every package at or above 90% when adding features or fixes.
 
 ## Repository Hygiene — Keep Everything In Sync
 
