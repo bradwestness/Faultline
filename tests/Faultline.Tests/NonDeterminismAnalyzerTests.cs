@@ -1,0 +1,119 @@
+using System.Collections.Immutable;
+using Faultline.Analyzers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Faultline.Tests;
+
+public sealed class NonDeterminismAnalyzerTests
+{
+    [Fact]
+    public async Task ReportsFL0001_OnNewThread()
+    {
+        const string source = """
+            using System.Threading;
+            public class Demo
+            {
+                public void Run() => _ = new Thread(() => { });
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Contains(diagnostics, d => d.Id == NonDeterminismAnalyzer.NewThreadId);
+    }
+
+    [Fact]
+    public async Task ReportsFL0002_OnParallelForAndAsParallel()
+    {
+        const string source = """
+            using System.Linq;
+            using System.Threading.Tasks;
+            public class Demo
+            {
+                public void Run(int[] items)
+                {
+                    Parallel.For(0, 10, _ => { });
+                    _ = items.AsParallel().ToArray();
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Equal(2, diagnostics.Count(d => d.Id == NonDeterminismAnalyzer.ParallelExecutionId));
+    }
+
+    [Fact]
+    public async Task ReportsFL0003_OnThreadSleep()
+    {
+        const string source = """
+            using System.Threading;
+            public class Demo
+            {
+                public void Run() => Thread.Sleep(10);
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Contains(diagnostics, d => d.Id == NonDeterminismAnalyzer.ThreadSleepId);
+    }
+
+    [Fact]
+    public async Task ReportsFL0004_OnDllImport()
+    {
+        const string source = """
+            using System.Runtime.InteropServices;
+            public static class Native
+            {
+                [DllImport("libc")]
+                public static extern int getpid();
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Contains(diagnostics, d => d.Id == NonDeterminismAnalyzer.NativeInteropId);
+    }
+
+    [Fact]
+    public async Task ReportsNoDiagnostics_OnCleanAsyncCode()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            public class CleanService
+            {
+                public async Task<Guid> ExecuteAsync()
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1));
+                    return await Task.Run(() => Guid.NewGuid());
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Empty(diagnostics);
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(source);
+        var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        var references = tpa
+            .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("mscorlib.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("netstandard.dll", StringComparison.OrdinalIgnoreCase))
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+            .ToArray();
+
+        var compilation = CSharpCompilation.Create(
+            "AnalyzerTestAssembly",
+            [syntaxTree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
+        return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+    }
+}

@@ -39,4 +39,14 @@ public sealed record SimWorldOptions
     /// Strategy for selecting among simultaneously ready continuations.
     /// </summary>
     public SimSchedulingPolicy SchedulingPolicy { get; init; } = SimSchedulingPolicy.RandomInterleaving;
+
+    /// <summary>
+    /// When enabled, records a bounded timeline of host, timer, and network events on <see cref="SimWorld.Trace"/>.
+    /// </summary>
+    public bool EnableTracing { get; init; }
+
+    /// <summary>
+    /// Maximum number of trace entries retained when <see cref="EnableTracing"/> is true.
+    /// </summary>
+    public int TraceCapacity { get; init; } = 512;
 }

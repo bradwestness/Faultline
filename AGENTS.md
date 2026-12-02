@@ -1,0 +1,78 @@
+# AGENTS.md — Faultline
+
+Guidance for AI agents and contributors working in this repository.
+
+## Project Overview
+
+**Faultline** is a deterministic simulation testing (DST) library for .NET 10+, inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationDB's simulation engine. It runs concurrent and distributed C# `async`/`await` systems inside a single-threaded, seed-driven discrete-event simulator with virtual time, seeded task interleaving, in-memory virtual networks, and transparent `AsmResolver`-based IL rewriting.
+
+## Repository Layout
+
+- `src/Faultline/` — Core simulation runtime (`Faultline` NuGet package). **Zero third-party dependencies** (BCL only). Contains `SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, `SimContext`, `SimTrace`, `Network/` (`SimNetwork`, `SimStream`, `SimListener`, `SimHttpMessageHandler`), and `Interception/` hooks.
+- `src/Faultline.Rewriter/` — `AsmResolver.DotNet`-based IL rewriter CLI & library (`Faultline.Rewriter` NuGet package). Depends **only** on `AsmResolver.DotNet`.
+- `src/Faultline.Testing/` — Multi-seed simulation runner (`SimRunner`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute (`Faultline.Testing` NuGet package).
+- `src/Faultline.Analyzers/` — `netstandard2.0` Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`/PLINQ, `Thread.Sleep`, P/Invoke). Packaged as a `DevelopmentDependency` (`Faultline.Analyzers` NuGet package).
+- `build/Faultline.targets` — MSBuild `AfterTargets="Build"` hook that runs `Faultline.Rewriter` on configured test output assemblies.
+- `tests/Faultline.TestSubject/` — Zero-Faultline-dependency sample library used to verify transparent IL rewriting end-to-end. **Never add a reference to `Faultline` in this project.**
+- `tests/Faultline.Tests/` — xUnit test suite covering `SimRandom`, `SimWorld`, `SimNetwork`, `Faultline.Rewriter`, `Faultline.Testing`, `SimTrace`, and `Faultline.Analyzers`.
+- `docs/` — **User-facing documentation** automatically synced to the GitHub Wiki via `.github/workflows/publish-wiki.yml`.
+- `site/` — Static landing page deployed to `https://faultline.westness.cc` via `.github/workflows/publish-docs.yml`.
+- `assets/` — Brand assets (`logo.png` 512×512, `icon.png` 128×128 embedded in NuGet packages).
+- `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `global.json` — Shared `.NET 10` build settings, strict analyzers, formatting rules, and Central Package Management.
+
+## Engineering Invariants
+
+1. **Zero production footprint:** Production applications must never require a runtime dependency on `Faultline`. All BCL interception happens post-build in test output directories, and every hook transparently falls back to the real BCL when `SimContext.IsSimulating` is `false`.
+2. **Minimal dependencies in `src/`:**
+   - `Faultline`: BCL only (zero NuGet dependencies).
+   - `Faultline.Rewriter`: `AsmResolver.DotNet` only.
+   - `Faultline.Testing`: `Faultline` + `xunit.extensibility.core`.
+   - `Faultline.Analyzers`: `Microsoft.CodeAnalysis.CSharp` (`PrivateAssets="all"`).
+3. **Strict determinism:**
+   - Same `ulong` seed must produce bit-for-bit identical schedules, timestamps, random values, network ordering, and traces across OSes and .NET patch releases.
+   - Never call `System.Random`, `DateTime.UtcNow`, or `ThreadPool` directly inside `SimEngine`, `SimNetwork`, or `SimStream`.
+   - Always complete simulated `TaskCompletionSource` instances via `SimEngine.CompleteDeterministically(...)` so BCL combinators (`Task.WhenAll`) and `ConfigureAwait(false)` continuations stay on the single-threaded simulation loop.
+4. **Strict build quality & anti-god-class guardrails:**
+   - `TreatWarningsAsErrors`, `Nullable`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `IDE0055`, and Central Package Management (`Directory.Packages.props`) are enforced solution-wide.
+   - Code metrics (`CA1502`, `CA1505`, `CA1506`) are enforced as build errors on `src/**/*.cs`.
+   - Keep **one primary public type per file** and treat **~500 lines** as a soft ceiling—decompose by responsibility into distinct collaborating types rather than splitting a god class across `partial class` files.
+5. **Analyzer release tracking:** When adding or changing Roslyn analyzer rules in `src/Faultline.Analyzers/`, update `AnalyzerReleases.Unshipped.md` (and move entries to `AnalyzerReleases.Shipped.md` on release).
+
+## Repository Hygiene — Keep Everything In Sync
+
+After every notable feature, API change, milestone, or bug fix, keep all user-facing artifacts up to date in the same PR/commit:
+
+1. **`CHANGELOG.md`** — Add a concise entry under `## [Unreleased]` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+2. **`ROADMAP.md`** — Check off completed items and adjust upcoming milestone details if scope evolved.
+3. **`docs/` (GitHub Wiki)** — Update relevant pages in `docs/` (and `docs/_Sidebar.md` if pages are added/renamed/removed). Remember `publish-wiki.yml` syncs `docs/` with `rsync --delete`.
+4. **`README.md`** — Keep quick-start examples, package lists, and roadmap summary accurate. Always use **absolute GitHub/website URLs** (never relative repo links) because `README.md` is embedded in NuGet packages.
+5. **`site/index.html` (`https://faultline.westness.cc`)** — Update the landing page pillars, example snippet, or install commands whenever headline capabilities change.
+6. **`tests/Faultline.Tests/`** — Every new feature or bug fix must include deterministic replay tests (and E2E `Faultline.TestSubject` tests for new IL rewrite rules).
+
+## Verification Commands
+
+Before committing or pushing any change, run the full local CI gate:
+
+```bash
+dotnet restore
+dotnet format --verify-no-changes --no-restore
+dotnet build --configuration Release --no-restore
+dotnet test --configuration Release --no-build
+```
+
+To verify NuGet packaging across all four packages:
+
+```bash
+dotnet pack src/Faultline/Faultline.csproj -c Release --no-build -o ./artifacts
+dotnet pack src/Faultline.Rewriter/Faultline.Rewriter.csproj -c Release --no-build -o ./artifacts
+dotnet pack src/Faultline.Testing/Faultline.Testing.csproj -c Release --no-build -o ./artifacts
+dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj -c Release --no-build -o ./artifacts
+```
+
+*(Note on Fedora Silverblue/Bazzite where `/home` symlinks to `/var/home`: run `cd -P` to the canonical path before `dotnet restore` if MSBuild reports duplicate dgspec paths.)*
+
+## Releases
+
+- Automated via `.github/workflows/release.yml` using **NuGet.org OIDC Trusted Publishing** (`NUGET_USER` repository variable).
+- Move `## [Unreleased]` entries in `CHANGELOG.md` under a dated `## [x.y.z] - YYYY-MM-DD` heading before tagging.
+- Pushing a `v*` tag (e.g., `v0.1.0`) verifies formatting, builds, runs all tests, packs and pushes all four packages (`Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`) in lockstep, and creates a GitHub Release with notes extracted from `CHANGELOG.md`.

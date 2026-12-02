@@ -3,6 +3,7 @@
 - [[Home]]
 - [[Getting Started|Getting-Started]]
 - [[IL Rewriter|IL-Rewriter]]
+- [[Analyzers|Analyzers]]
 - [[Architecture|Architecture]]
 
 ---

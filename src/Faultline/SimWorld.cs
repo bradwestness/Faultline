@@ -40,6 +40,8 @@ public sealed class SimWorld
 
     public SimRandom Random => Engine.Random;
 
+    public SimTrace? Trace => Engine.Trace;
+
     public IReadOnlyDictionary<string, SimHost> Hosts => _hosts;
 
     public SimHost AddHost(string name, Func<SimHost, Task>? entrypoint = null, TimeSpan clockOffset = default)

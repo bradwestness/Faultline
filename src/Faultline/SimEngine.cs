@@ -32,6 +32,7 @@ public sealed class SimEngine
         CurrentTime = options.StartTime;
         Random = new SimRandom(options.Seed);
         Clock = new SimClock(this, host: null);
+        Trace = options.EnableTracing ? new SimTrace(options.TraceCapacity) : null;
         _syncContext = new SimSynchronizationContext(this);
         _taskScheduler = new SimTaskScheduler(this);
         _taskFactory = new TaskFactory(
@@ -55,7 +56,12 @@ public sealed class SimEngine
 
     public SimClock Clock { get; }
 
+    public SimTrace? Trace { get; }
+
     internal SimWorld? World { get; set; }
+
+    internal void RecordTrace(string? hostName, string category, string detail)
+        => Trace?.Record(StepCount, CurrentTime, hostName, category, detail);
 
     internal TaskScheduler TaskScheduler => _taskScheduler;
 

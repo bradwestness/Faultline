@@ -43,3 +43,5 @@ jobs:
         run: |
           dotnet pack src/Faultline/Faultline.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Rewriter/Faultline.Rewriter.csproj --configuration Release --no-build --output ./artifacts
+          dotnet pack src/Faultline.Testing/Faultline.Testing.csproj --configuration Release --no-build --output ./artifacts
+          dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj --configuration Release --no-build --output ./artifacts

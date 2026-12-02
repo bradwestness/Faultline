@@ -30,12 +30,12 @@ This document tracks the planned milestones for **Faultline**, a deterministic s
 - [x] Deterministic single-threaded `SimHttpMessageHandler` + IL interception for `new HttpClient()` and `new SocketsHttpHandler()`
 - [x] `CancellationTokenSource.CancelAfter` IL interception (instance-method rewriting support in `Faultline.Rewriter`)
 
-## Milestone 4 — Test Runner Ergonomics & Safety Analyzers
+## Milestone 4 — Test Runner Ergonomics & Safety Analyzers *(Completed)*
 
-- [ ] `Faultline.Testing`: xUnit `[SimTest(Seeds = N)]` / `[SimTest(Seed = ...)]` attribute for multi-seed fuzzing and one-line failure replay
-- [ ] Execution trace recorder & structured diff output on failure
-- [ ] `Faultline.Analyzers`: Roslyn analyzers flagging non-deterministic escapes (`new Thread`, `Parallel.*`, P/Invoke, `unsafe`, `ConfigureAwait(false)` pitfalls)
-- [ ] NuGet packaging of `Faultline` with bundled MSBuild `.targets` and rewriter tool
+- [x] `Faultline.Testing`: `SimRunner` (`Explore`, `Replay`, `AssertDeterministic`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute for multi-seed exploration and single-seed replay
+- [x] Bounded execution trace recorder (`SimTrace`, `SimWorldOptions.EnableTracing`) with formatted failure tail
+- [x] `Faultline.Analyzers`: Roslyn analyzers (`FL0001` `new Thread`, `FL0002` `Parallel.*`/PLINQ, `FL0003` `Thread.Sleep`, `FL0004` P/Invoke)
+- [x] NuGet packaging across all four packages (`Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`) wired into CI and OIDC release workflows
 
 ## Future / Stretch
 

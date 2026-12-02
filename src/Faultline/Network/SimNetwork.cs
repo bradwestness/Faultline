@@ -34,12 +34,14 @@ public sealed class SimNetwork
     public void PartitionOneWay(string fromHost, string toHost)
     {
         GetOrCreateLink(fromHost, toHost).IsPartitioned = true;
+        _engine.RecordTrace(null, "net", $"partition {fromHost} -> {toHost}");
     }
 
     public void Isolate(string host)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
         _isolatedHosts.Add(host);
+        _engine.RecordTrace(host, "net", "isolated");
     }
 
     public void Heal(string hostA, string hostB)
@@ -55,6 +57,8 @@ public sealed class SimNetwork
         {
             ba.IsPartitioned = false;
         }
+
+        _engine.RecordTrace(null, "net", $"healed {hostA} <-> {hostB}");
     }
 
     public void HealAll()
@@ -64,6 +68,8 @@ public sealed class SimNetwork
         {
             link.IsPartitioned = false;
         }
+
+        _engine.RecordTrace(null, "net", "healed all partitions");
     }
 
     public void SetLatency(string fromHost, string toHost, TimeSpan minLatency, TimeSpan maxLatency)

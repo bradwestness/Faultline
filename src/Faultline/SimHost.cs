@@ -77,6 +77,7 @@ public sealed class SimHost : IDisposable
         }
 
         IsRunning = false;
+        _engine.RecordTrace(Name, "host", "crashed");
         CloseNetworkResources(abortStreams: true);
         _shutdownCts.Cancel();
     }
@@ -98,6 +99,7 @@ public sealed class SimHost : IDisposable
 
         _shutdownCts.Dispose();
         _shutdownCts = new CancellationTokenSource();
+        _engine.RecordTrace(Name, "host", "restarting");
         Start();
     }
 
@@ -111,6 +113,7 @@ public sealed class SimHost : IDisposable
 
     internal void Start()
     {
+        _engine.RecordTrace(Name, "host", "started");
         if (_entrypoint is null)
         {
             IsRunning = true;
