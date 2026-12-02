@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Structured Trace Export:** Added AOT-safe `SimTrace.ToJson()` and `SimTrace.ToChromeTraceJson()` (`chrome://tracing` and Perfetto compatible).
 - **Environment-Driven Replay & Fuzz CLI:** Added `SimWorldOptions.FromEnvironment()` (`FAULTLINE_SEED` / `FAULTLINE_TRACE`), `SimRunner.Explore` automatic `FAULTLINE_SEED` override, and `faultline fuzz` / `faultline replay` commands in `Faultline.Tool`.
 
+### Changed
+- **Analyzer Severity (`FL0007`):** Lowered `FL0007` (`ConfigureAwait(false)`) default severity from `Warning` to `Info` so it does not break `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` builds or clash with `CA2007` in class libraries (configurable via `.editorconfig`).
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

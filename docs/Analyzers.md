@@ -10,4 +10,4 @@
 | `FL0004` | Warning | `[DllImport]` / `[LibraryImport]` P/Invoke methods cannot be intercepted by IL rewriting. |
 | `FL0005` | Warning | `unsafe` blocks bypass managed safety and cannot be reliably intercepted. |
 | `FL0006` | Warning | `GC.Collect(...)` and finalizers (`~T()`) depend on non-deterministic GC timing and background threads. |
-| `FL0007` | Warning | `ConfigureAwait(false)` bypasses `SimSynchronizationContext` and may allow continuations to escape onto the real `ThreadPool`. |
+| `FL0007` | Info | `ConfigureAwait(false)` bypasses `SimSynchronizationContext` and may allow continuations to escape onto the real `ThreadPool`. Opt into `warning`/`error` via `.editorconfig` for service code. |

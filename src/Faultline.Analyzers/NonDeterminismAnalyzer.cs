@@ -77,7 +77,7 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         title: "Avoid ConfigureAwait(false) in simulated code",
         messageFormat: "'ConfigureAwait(false)' bypasses Faultline's deterministic SynchronizationContext and may allow continuations to escape onto the real ThreadPool",
         category: Category,
-        defaultSeverity: DiagnosticSeverity.Warning,
+        defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =

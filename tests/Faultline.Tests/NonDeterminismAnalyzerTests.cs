@@ -127,7 +127,8 @@ public sealed class NonDeterminismAnalyzerTests
             """;
 
         var diagnostics = await AnalyzeAsync(source);
-        Assert.Single(diagnostics, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
+        var fl0007 = Assert.Single(diagnostics, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
+        Assert.Equal(DiagnosticSeverity.Info, fl0007.Severity);
     }
 
     [Fact]
