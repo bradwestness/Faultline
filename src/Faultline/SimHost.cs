@@ -17,13 +17,19 @@ public sealed class SimHost : IDisposable
     private Task? _runningTask;
     private bool _disposed;
 
-    internal SimHost(SimEngine engine, int hostId, string name, Func<SimHost, Task>? entrypoint, TimeSpan clockOffset)
+    internal SimHost(
+        SimEngine engine,
+        int hostId,
+        string name,
+        Func<SimHost, Task>? entrypoint,
+        TimeSpan clockOffset,
+        double clockDriftPpm = 0.0)
     {
         _engine = engine;
         HostId = hostId;
         Name = name;
         _entrypoint = entrypoint;
-        Clock = new SimClock(engine, this, clockOffset);
+        Clock = new SimClock(engine, this, clockOffset, clockDriftPpm);
         Random = engine.Random.Fork();
         FileSystem = new SimFileSystem(engine, this);
     }

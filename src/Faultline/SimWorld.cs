@@ -44,7 +44,11 @@ public sealed class SimWorld
 
     public IReadOnlyDictionary<string, SimHost> Hosts => _hosts;
 
-    public SimHost AddHost(string name, Func<SimHost, Task>? entrypoint = null, TimeSpan clockOffset = default)
+    public SimHost AddHost(
+        string name,
+        Func<SimHost, Task>? entrypoint = null,
+        TimeSpan clockOffset = default,
+        double clockDriftPpm = 0.0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (_hosts.ContainsKey(name))
@@ -52,7 +56,7 @@ public sealed class SimWorld
             throw new InvalidOperationException($"A host named '{name}' already exists in this simulation.");
         }
 
-        var host = new SimHost(Engine, ++_nextHostId, name, entrypoint, clockOffset);
+        var host = new SimHost(Engine, ++_nextHostId, name, entrypoint, clockOffset, clockDriftPpm);
         _hosts.Add(name, host);
         host.Start();
         return host;

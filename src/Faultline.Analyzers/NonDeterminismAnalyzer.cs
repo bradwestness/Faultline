@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -16,6 +18,9 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
     public const string ParallelExecutionId = "FL0002";
     public const string ThreadSleepId = "FL0003";
     public const string NativeInteropId = "FL0004";
+    public const string UnsafeCodeId = "FL0005";
+    public const string GarbageCollectorId = "FL0006";
+    public const string ConfigureAwaitFalseId = "FL0007";
 
     private const string Category = "Faultline.Determinism";
 
@@ -51,8 +56,39 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnsafeCodeRule = new(
+        UnsafeCodeId,
+        title: "Avoid unsafe code in simulated assemblies",
+        messageFormat: "Unsafe code bypasses managed safety and cannot be reliably intercepted by Faultline's deterministic simulator",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor GarbageCollectorRule = new(
+        GarbageCollectorId,
+        title: "Avoid GC.Collect and finalizers in simulated code",
+        messageFormat: "{0} depends on non-deterministic GC timing and background finalizer threads",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor ConfigureAwaitFalseRule = new(
+        ConfigureAwaitFalseId,
+        title: "Avoid ConfigureAwait(false) in simulated code",
+        messageFormat: "'ConfigureAwait(false)' bypasses Faultline's deterministic SynchronizationContext and may allow continuations to escape onto the real ThreadPool",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(NewThreadRule, ParallelExecutionRule, ThreadSleepRule, NativeInteropRule);
+        ImmutableArray.Create(
+            NewThreadRule,
+            ParallelExecutionRule,
+            ThreadSleepRule,
+            NativeInteropRule,
+            UnsafeCodeRule,
+            GarbageCollectorRule,
+            ConfigureAwaitFalseRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -61,6 +97,8 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         context.RegisterOperationAction(AnalyzeObjectCreation, OperationKind.ObjectCreation);
         context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
         context.RegisterSymbolAction(AnalyzeMethodSymbol, SymbolKind.Method);
+        context.RegisterSyntaxNodeAction(AnalyzeUnsafeStatement, SyntaxKind.UnsafeStatement);
+        context.RegisterSyntaxNodeAction(AnalyzeDestructor, SyntaxKind.DestructorDeclaration);
     }
 
     private static void AnalyzeObjectCreation(OperationAnalysisContext context)
@@ -84,12 +122,35 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (containingType == "System.GC" && method.Name == "Collect")
+        {
+            context.ReportDiagnostic(Diagnostic.Create(GarbageCollectorRule, invocation.Syntax.GetLocation(), "'GC.Collect'"));
+            return;
+        }
+
+        if (method.Name == "ConfigureAwait" && IsConfigureAwaitFalse(invocation))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(ConfigureAwaitFalseRule, invocation.Syntax.GetLocation()));
+            return;
+        }
+
         if (containingType == "System.Threading.Tasks.Parallel" ||
             (containingType == "System.Linq.ParallelEnumerable" && method.Name == "AsParallel"))
         {
             var display = $"{containingType}.{method.Name}";
             context.ReportDiagnostic(Diagnostic.Create(ParallelExecutionRule, invocation.Syntax.GetLocation(), display));
         }
+    }
+
+    private static bool IsConfigureAwaitFalse(IInvocationOperation invocation)
+    {
+        if (invocation.Arguments.Length != 1)
+        {
+            return false;
+        }
+
+        var constant = invocation.Arguments[0].Value.ConstantValue;
+        return constant.HasValue && constant.Value is false;
     }
 
     private static void AnalyzeMethodSymbol(SymbolAnalysisContext context)
@@ -106,5 +167,17 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
                 return;
             }
         }
+    }
+
+    private static void AnalyzeUnsafeStatement(SyntaxNodeAnalysisContext context)
+    {
+        var stmt = (UnsafeStatementSyntax)context.Node;
+        context.ReportDiagnostic(Diagnostic.Create(UnsafeCodeRule, stmt.UnsafeKeyword.GetLocation()));
+    }
+
+    private static void AnalyzeDestructor(SyntaxNodeAnalysisContext context)
+    {
+        var dtor = (DestructorDeclarationSyntax)context.Node;
+        context.ReportDiagnostic(Diagnostic.Create(GarbageCollectorRule, dtor.Identifier.GetLocation(), $"Finalizer '~{dtor.Identifier.Text}'"));
     }
 }

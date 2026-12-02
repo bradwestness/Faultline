@@ -253,4 +253,36 @@ public sealed class SimWorldDeterminismTests
         Assert.True((DateTime.UtcNow - now).Duration() < TimeSpan.FromSeconds(5));
         Assert.NotEqual(Guid.Empty, guid);
     }
+
+    [Fact]
+    public void HostClockDriftPpm_AccumulatesDeterministicallyOverVirtualTime()
+    {
+        var world = new SimWorld(new SimWorldOptions
+        {
+            Seed = 500,
+            StartTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            MaxSimDuration = TimeSpan.FromHours(2),
+        });
+
+        DateTimeOffset fastNow = default;
+        DateTimeOffset slowNow = default;
+        long fastTimestamp = 0;
+
+        world.Run(async sim =>
+        {
+            var fast = sim.AddHost("fast-clock", clockDriftPpm: +1000.0);
+            var slow = sim.AddHost("slow-clock", clockDriftPpm: -500.0);
+
+            await sim.DelayAsync(TimeSpan.FromHours(1));
+
+            fastNow = fast.Clock.GetUtcNow();
+            slowNow = slow.Clock.GetUtcNow();
+            fastTimestamp = fast.Clock.GetTimestamp();
+        });
+
+        // +1000 ppm over 1h = +3.6s; -500 ppm over 1h = -1.8s
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 1, 0, 3, 600, TimeSpan.Zero), fastNow);
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 59, 58, 200, TimeSpan.Zero), slowNow);
+        Assert.Equal(TimeSpan.FromSeconds(3603.6).Ticks, fastTimestamp);
+    }
 }

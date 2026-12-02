@@ -75,6 +75,62 @@ public sealed class NonDeterminismAnalyzerTests
     }
 
     [Fact]
+    public async Task ReportsFL0005_OnUnsafeBlock()
+    {
+        const string source = """
+            public class Demo
+            {
+                public void Run()
+                {
+                    unsafe
+                    {
+                        int x = 1;
+                        _ = &x;
+                    }
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source, allowUnsafe: true);
+        Assert.Contains(diagnostics, d => d.Id == NonDeterminismAnalyzer.UnsafeCodeId);
+    }
+
+    [Fact]
+    public async Task ReportsFL0006_OnGcCollectAndFinalizer()
+    {
+        const string source = """
+            using System;
+            public class Demo
+            {
+                ~Demo() { }
+                public void Run() => GC.Collect();
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Equal(2, diagnostics.Count(d => d.Id == NonDeterminismAnalyzer.GarbageCollectorId));
+    }
+
+    [Fact]
+    public async Task ReportsFL0007_OnConfigureAwaitFalse_ButAllowsConfigureAwaitTrue()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            public class Demo
+            {
+                public async Task RunAsync()
+                {
+                    await Task.CompletedTask.ConfigureAwait(false);
+                    await Task.CompletedTask.ConfigureAwait(true);
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.Single(diagnostics, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
+    }
+
+    [Fact]
     public async Task ReportsNoDiagnostics_OnCleanAsyncCode()
     {
         const string source = """
@@ -94,7 +150,7 @@ public sealed class NonDeterminismAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, bool allowUnsafe = false)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
         var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
@@ -111,7 +167,7 @@ public sealed class NonDeterminismAnalyzerTests
             "AnalyzerTestAssembly",
             [syntaxTree],
             references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: allowUnsafe));
 
         var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
