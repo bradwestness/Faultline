@@ -21,7 +21,7 @@ To evaluate the speed, precision, and real-world coverage of `Faultline.Analyzer
 
 ## BCL Interception Coverage vs. Remaining Gaps
 
-Scanning the same 2,398 files for non-deterministic BCL API call sites shows **656 call sites already covered** by `Faultline.Rewriter` vs. **97 call sites** in remaining gap areas:
+Scanning the same 2,398 files for non-deterministic BCL API call sites shows **692 call sites already covered (91.4%)** by `Faultline.Rewriter` vs. **65 call sites** in remaining gap areas:
 
 | BCL API Category | Status | Polly | DotNext | NATS.Net | LiteDB | Total |
 |---|---|---:|---:|---:|---:|---:|
@@ -31,14 +31,22 @@ Scanning the same 2,398 files for non-deterministic BCL API call sites shows **6
 | `Task.Delay` | **Intercepted** | 14 | 65 | 9 | 1 | **89** |
 | `DateTime` / `DateTimeOffset` | **Intercepted** | 8 | 16 | 5 | 30 | **59** |
 | `CancellationTokenSource` (`CancelAfter` / ctor) | **Intercepted** | 5 | 18 | 9 | 1 | **33** |
+| `Task.Factory.StartNew(...)` | **Intercepted** | 0 | 32 | 0 | 0 | **32** |
 | `Stopwatch` | **Intercepted** | 0 | 0 | 9 | 17 | **26** |
 | `HttpClient` / `SocketsHttpHandler` | **Intercepted** | 5 | 5 | 0 | 0 | **10** |
 | `PeriodicTimer` | **Intercepted** | 0 | 0 | 1 | 0 | **1** |
+| `Dns.GetHostAddressesAsync` / `GetHostEntryAsync` | **Intercepted** | 0 | 0 | 0 | 0 | **0** |
 | `new FileStream(...)` | *Roadmap* | 0 | 14 | 0 | 26 | **40** |
-| `Task.Factory.StartNew(...)` | *Roadmap* | 0 | 32 | 0 | 0 | **32** |
 | `new System.Threading.Timer(...)` | *Roadmap* | 0 | 0 | 11 | 2 | **13** |
 | `Socket` / `TcpClient` / `TcpListener` / `UdpClient` | *Roadmap* | 0 | 11 | 1 | 0 | **12** |
 
+### Per-Repo Interception Coverage
+
+- **Polly:** 47 / 47 (**100.0%**)
+- **DotNext:** 474 / 499 (**95.0%**)
+- **NATS.Net:** 66 / 78 (**84.6%**)
+- **LiteDB:** 105 / 133 (**78.9%**)
+
 ### Roadmap Impact
 
-This sweep directly surfaced **`Task.Factory.StartNew`** (32 call sites in DotNext) and **`new FileStream(...)`** (40 call sites across DotNext and LiteDB) as the two highest-frequency un-intercepted BCL APIs in real distributed/storage .NET libraries, alongside `System.Threading.Timer` and raw sockets.
+With `Task.Factory.StartNew` and virtual `Dns` now intercepted, overall BCL coverage across all four repos rose from **87.1% -> 91.4%** (and **95.0%** on DotNext). The remaining gaps are concentrated in **`new FileStream(...)`** (40 hits across DotNext/LiteDB), **`new System.Threading.Timer(...)`** (13 hits across NATS.Net/LiteDB), and raw **`Socket`/`TcpClient`/`TcpListener`** (12 hits).
