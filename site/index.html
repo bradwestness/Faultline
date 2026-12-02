@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Faultline — Deterministic Simulation Testing for .NET</title>
+  <meta name="description" content="Deterministic simulation testing (DST) for .NET — virtual time, seeded task interleaving, AsmResolver IL rewriting, and exact seed-based bug replay." />
+  <link rel="icon" href="assets/icon.png" type="image/png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon.png" alt="Faultline" width="28" height="28" />
+        <span>Faultline</span>
+      </a>
+      <nav class="nav">
+        <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a>
+        <a href="https://www.nuget.org/packages/Faultline/">NuGet</a>
+        <a href="https://github.com/bradwestness/Faultline">GitHub</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <span class="icon-sun" aria-hidden="true">&#9728;</span>
+          <span class="icon-moon" aria-hidden="true">&#9790;</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-inner">
+        <img class="hero-logo" src="assets/logo.png" alt="Faultline Logo" width="112" height="112" />
+        <h1>Deterministic simulation testing for .NET</h1>
+        <p class="subtitle">
+          Inspired by Rust's <strong>MadSim</strong> and FoundationDB. Run unmodified C# <code>async</code>/<code>await</code>
+          distributed systems inside a single-threaded, seed-driven discrete-event simulator with virtual time,
+          seeded task interleaving, and <code>AsmResolver</code> IL rewriting.
+        </p>
+
+        <div class="install-box">
+          <code>dotnet add package Faultline</code>
+        </div>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/bradwestness/Faultline/wiki/Getting-Started">Get Started &rarr;</a>
+          <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline/wiki">Read the Wiki</a>
+          <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Core Pillars</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Zero Production Footprint</h3>
+            <p>
+              Production assemblies never reference Faultline. <code>Faultline.Rewriter</code> instruments test
+              outputs at build time and transparently passes through outside a simulation.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Instant Virtual Time</h3>
+            <p>
+              <code>DateTime.UtcNow</code>, <code>Stopwatch</code>, <code>TimeProvider</code>, and
+              <code>Task.Delay</code> fast-forward instantaneously—run 30-minute timeout scenarios in microseconds.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Bit-for-Bit Seed Replay</h3>
+            <p>
+              Powered by a cross-platform <code>Xoshiro256**</code> PRNG and deterministic <code>TaskScheduler</code>.
+              Every failure prints a <code>ulong</code> seed that reproduces the exact interleaving.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Multi-Host Clusters</h3>
+            <p>
+              Spin up multiple virtual hosts in one process with per-host clock offsets, independent PRNG forks,
+              <code>AsyncLocal&lt;SimHost&gt;</code> affinity, and <code>Crash()</code> / <code>Restart()</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Deadlock &amp; Livelock Detection</h3>
+            <p>
+              When no ready continuations or pending timers remain while a scenario is incomplete,
+              <code>SimDeadlockException</code> fires immediately with the exact seed and virtual timestamp.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Built for .NET 10+</h3>
+            <p>
+              First-class <code>TimeProvider</code> integration, <code>Guid.CreateVersion7()</code> determinism,
+              strict analyzers, and zero third-party runtime dependencies in <code>Faultline</code>.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <h2>Example</h2>
+        <pre class="code-block"><code>using Faultline;
+
+var world = new SimWorld(new SimWorldOptions { Seed = 42 });
+
+world.Run(async sim =&gt;
+{
+    sim.AddHost("node-a", async host =&gt;
+    {
+        // Unmodified production code using DateTime.UtcNow, Task.Delay, Random.Shared, Task.Run
+        await UnmodifiedService.RunAsync(host.ShutdownToken);
+    }, clockOffset: TimeSpan.FromSeconds(4));
+
+    await sim.DelayAsync(TimeSpan.FromMinutes(15));
+});</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Faultline &middot; MIT License</span>
+      <span>
+        <a href="https://github.com/bradwestness/Faultline">GitHub</a> &middot;
+        <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a> &middot;
+        <a href="https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md">Changelog</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById("theme-toggle");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        var cur = document.documentElement.getAttribute("data-theme");
+        var isLight = cur === "light" || (!cur && window.matchMedia("(prefers-color-scheme: light)").matches);
+        var next = isLight ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", next);
+        try { localStorage.setItem("theme", next); } catch (e) {}
+      });
+    })();
+  </script>
+</body>
+</html>
