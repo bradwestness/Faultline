@@ -21,7 +21,7 @@ Guidance for AI agents and contributors working in this repository.
 - `docs/` — **User-facing documentation** automatically synced to the GitHub Wiki via `.github/workflows/publish-wiki.yml`.
 - `site/` — Static landing page deployed to `https://faultline.westness.cc` via `.github/workflows/publish-docs.yml`.
 - `assets/` — Brand assets (`logo.png` 512×512, `icon.png` 128×128 embedded in NuGet packages).
-- `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `global.json` — Shared `.NET 10` build settings, strict analyzers, formatting rules, and Central Package Management.
+- `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props`, `.editorconfig`, `global.json` — Shared `.NET 10` / `.NET 11` (`runtime-async=on` on `net11.0`) build settings, strict analyzers, formatting rules, and Central Package Management.
 
 ## Engineering Invariants
 
