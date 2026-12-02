@@ -87,21 +87,21 @@ public sealed class SimEngine
         }
 
         var effectiveHost = host ?? SimContext.CurrentHost;
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource();
         CancellationTokenRegistration ctr = default;
 
         if (cancellationToken.CanBeCanceled)
         {
             ctr = cancellationToken.Register(() =>
             {
-                EnqueueReady(effectiveHost, () => tcs.TrySetCanceled(cancellationToken));
+                EnqueueReady(effectiveHost, () => CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken)));
             });
         }
 
         ScheduleTimer(delay, effectiveHost, () =>
         {
             ctr.Dispose();
-            tcs.TrySetResult();
+            CompleteDeterministically(() => tcs.TrySetResult());
         });
 
         return tcs.Task;
@@ -110,14 +110,14 @@ public sealed class SimEngine
     public Task YieldAsync(SimHost? host = null)
     {
         var effectiveHost = host ?? SimContext.CurrentHost;
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        EnqueueReady(effectiveHost, () => tcs.TrySetResult());
+        var tcs = new TaskCompletionSource();
+        EnqueueReady(effectiveHost, () => CompleteDeterministically(() => tcs.TrySetResult()));
         return tcs.Task;
     }
 
     public Task StartHostTask(SimHost? host, Func<Task> action)
     {
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource();
         EnqueueReady(host, () =>
         {
             _taskFactory.StartNew(async () =>
@@ -125,15 +125,15 @@ public sealed class SimEngine
                 try
                 {
                     await action();
-                    tcs.TrySetResult();
+                    CompleteDeterministically(() => tcs.TrySetResult());
                 }
                 catch (OperationCanceledException oce)
                 {
-                    tcs.TrySetCanceled(oce.CancellationToken);
+                    CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
                 }
                 catch (Exception ex)
                 {
-                    tcs.TrySetException(ex);
+                    CompleteDeterministically(() => tcs.TrySetException(ex));
                 }
             }).Unwrap();
         });
@@ -142,7 +142,7 @@ public sealed class SimEngine
 
     public Task<T> StartHostTask<T>(SimHost? host, Func<Task<T>> action)
     {
-        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<T>();
         EnqueueReady(host, () =>
         {
             _taskFactory.StartNew(async () =>
@@ -150,15 +150,15 @@ public sealed class SimEngine
                 try
                 {
                     var result = await action();
-                    tcs.TrySetResult(result);
+                    CompleteDeterministically(() => tcs.TrySetResult(result));
                 }
                 catch (OperationCanceledException oce)
                 {
-                    tcs.TrySetCanceled(oce.CancellationToken);
+                    CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
                 }
                 catch (Exception ex)
                 {
-                    tcs.TrySetException(ex);
+                    CompleteDeterministically(() => tcs.TrySetException(ex));
                 }
             }).Unwrap();
         });
@@ -273,6 +273,26 @@ public sealed class SimEngine
             {
                 callback();
             }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousSyncCtx);
+        }
+    }
+
+    /// <summary>
+    /// Completes a TaskCompletionSource with <see cref="SynchronizationContext.Current"/> temporarily
+    /// cleared so internal combinators like <see cref="Task.WhenAll(IEnumerable{Task})"/> resolve
+    /// synchronously on the simulation thread while <c>await</c> continuations that captured
+    /// <see cref="_syncContext"/> are forced to post back into <see cref="_readyQueue"/>.
+    /// </summary>
+    private static void CompleteDeterministically(Action complete)
+    {
+        var previousSyncCtx = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            complete();
         }
         finally
         {

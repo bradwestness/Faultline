@@ -22,7 +22,7 @@ Faultline runs concurrent and distributed C# `async`/`await` systems inside a **
 ## Roadmap
 
 - [x] **Milestone 1:** Deterministic discrete-event core (`SimWorld`, `SimEngine`, `SimHost`, `SimClock` / `TimeProvider`, `Xoshiro256StarStar` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, deadlock detection, and interception hooks).
-- [ ] **Milestone 2:** MSBuild IL rewriter (`AsmResolver`) for `DateTime`, `Stopwatch`, `Task.Delay`, `Task.Run`, `ThreadPool`, `Random`, and `Guid`.
+- [x] **Milestone 2:** MSBuild IL rewriter (`AsmResolver`) for `DateTime`, `DateTimeOffset`, `Stopwatch`, `Environment.TickCount64`, `TimeProvider.System`, `Task.Delay`, `Task.Run`, `ThreadPool.QueueUserWorkItem`, `Random.Shared`, `new Random()`, `Guid.NewGuid()`, and `Guid.CreateVersion7()`.
 - [ ] **Milestone 3:** In-memory virtual network (`SimNetwork`, `SimStream`, `TcpClient`/`TcpListener` + `SocketsHttpHandler` interception, partitions, latency/drops, crash/restart).
 - [ ] **Milestone 4:** `[SimTest]` multi-seed runner, trace export, and Roslyn non-determinism analyzers.
 

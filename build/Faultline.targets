@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <FaultlineRewriteEnabled Condition="'$(FaultlineRewriteEnabled)' == ''">true</FaultlineRewriteEnabled>
+    <FaultlineRewriterDll Condition="'$(FaultlineRewriterDll)' == ''">$(MSBuildThisFileDirectory)..\src\Faultline.Rewriter\bin\$(Configuration)\net10.0\Faultline.Rewriter.dll</FaultlineRewriterDll>
+  </PropertyGroup>
+
+  <Target Name="FaultlineRewriteOutput"
+          AfterTargets="Build"
+          Condition="'$(FaultlineRewriteEnabled)' == 'true' and Exists('$(FaultlineRewriterDll)') and Exists('$(TargetDir)Faultline.dll')">
+    <PropertyGroup>
+      <_FaultlineAssembliesArg Condition="'$(FaultlineRewriteAssemblies)' != ''">--assemblies "$(FaultlineRewriteAssemblies)"</_FaultlineAssembliesArg>
+    </PropertyGroup>
+
+    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg)"
+          StandardOutputImportance="Normal" />
+  </Target>
+</Project>

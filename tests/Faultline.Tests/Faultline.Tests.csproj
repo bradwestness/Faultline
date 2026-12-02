@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <FaultlineRewriteAssemblies>Faultline.TestSubject</FaultlineRewriteAssemblies>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +22,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Faultline\Faultline.csproj" />
     <ProjectReference Include="..\..\src\Faultline.Testing\Faultline.Testing.csproj" />
+    <ProjectReference Include="..\Faultline.TestSubject\Faultline.TestSubject.csproj" />
+    <ProjectReference Include="..\..\src\Faultline.Rewriter\Faultline.Rewriter.csproj" />
   </ItemGroup>
+
+  <Import Project="..\..\build\Faultline.targets" />
 
 </Project>

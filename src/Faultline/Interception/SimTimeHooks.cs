@@ -20,6 +20,8 @@ public static class SimTimeHooks
         ?? SimContext.CurrentEngine?.Clock.GetUtcNow()
         ?? DateTimeOffset.UtcNow;
 
+    public static DateTimeOffset GetDateTimeOffsetNow() => GetDateTimeOffsetUtcNow();
+
     public static long GetTimestamp()
         => SimContext.CurrentHost?.Clock.GetTimestamp()
         ?? SimContext.CurrentEngine?.Clock.GetTimestamp()
@@ -35,10 +37,16 @@ public static class SimTimeHooks
         ?? (TimeProvider?)SimContext.CurrentEngine?.Clock
         ?? TimeProvider.System;
 
-    public static Task Delay(int millisecondsDelay, CancellationToken cancellationToken = default)
+    public static Task Delay(int millisecondsDelay)
+        => Delay(TimeSpan.FromMilliseconds(millisecondsDelay), CancellationToken.None);
+
+    public static Task Delay(int millisecondsDelay, CancellationToken cancellationToken)
         => Delay(TimeSpan.FromMilliseconds(millisecondsDelay), cancellationToken);
 
-    public static Task Delay(TimeSpan delay, CancellationToken cancellationToken = default)
+    public static Task Delay(TimeSpan delay)
+        => Delay(delay, CancellationToken.None);
+
+    public static Task Delay(TimeSpan delay, CancellationToken cancellationToken)
     {
         if (SimContext.CurrentEngine is { } engine)
         {

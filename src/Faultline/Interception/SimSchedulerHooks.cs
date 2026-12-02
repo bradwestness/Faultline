@@ -6,40 +6,103 @@ namespace Faultline.Interception;
 public static class SimSchedulerHooks
 {
     public static Task Run(Action action)
+        => Run(action, CancellationToken.None);
+
+    public static Task Run(Action action, CancellationToken cancellationToken)
     {
         if (SimContext.CurrentEngine is { } engine)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled(cancellationToken);
+            }
+
             return engine.StartHostTask(SimContext.CurrentHost, () =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 action();
                 return Task.CompletedTask;
             });
         }
 
-        return Task.Run(action);
+        return Task.Run(action, cancellationToken);
     }
 
-    public static Task Run(Func<Task> function)
+    public static Task Run(Func<Task?> function)
+        => Run(function, CancellationToken.None);
+
+    public static Task Run(Func<Task?> function, CancellationToken cancellationToken)
     {
         if (SimContext.CurrentEngine is { } engine)
         {
-            return engine.StartHostTask(SimContext.CurrentHost, function);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled(cancellationToken);
+            }
+
+            return engine.StartHostTask(SimContext.CurrentHost, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var inner = function();
+                if (inner is not null)
+                {
+                    await inner;
+                }
+            });
         }
 
-        return Task.Run(function);
+        return Task.Run(function, cancellationToken);
     }
 
-    public static Task<TResult> Run<TResult>(Func<Task<TResult>> function)
+    public static Task<TResult> Run<TResult>(Func<TResult> function)
+        => Run(function, CancellationToken.None);
+
+    public static Task<TResult> Run<TResult>(Func<TResult> function, CancellationToken cancellationToken)
     {
         if (SimContext.CurrentEngine is { } engine)
         {
-            return engine.StartHostTask(SimContext.CurrentHost, function);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<TResult>(cancellationToken);
+            }
+
+            return engine.StartHostTask(SimContext.CurrentHost, () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.FromResult(function());
+            });
         }
 
-        return Task.Run(function);
+        return Task.Run(function, cancellationToken);
     }
 
-    public static bool QueueUserWorkItem(WaitCallback callBack, object? state = null)
+    public static Task<TResult> Run<TResult>(Func<Task<TResult>?> function)
+        => Run(function, CancellationToken.None);
+
+    public static Task<TResult> Run<TResult>(Func<Task<TResult>?> function, CancellationToken cancellationToken)
+    {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<TResult>(cancellationToken);
+            }
+
+            return engine.StartHostTask(SimContext.CurrentHost, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var inner = function();
+                return inner is not null ? await inner : default!;
+            });
+        }
+
+        return Task.Run(function, cancellationToken);
+    }
+
+    public static bool QueueUserWorkItem(WaitCallback callBack)
+        => QueueUserWorkItem(callBack, state: null);
+
+    public static bool QueueUserWorkItem(WaitCallback callBack, object? state)
     {
         if (SimContext.CurrentEngine is { } engine)
         {

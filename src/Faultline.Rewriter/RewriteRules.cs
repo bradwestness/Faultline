@@ -1,0 +1,88 @@
+using AsmResolver.DotNet.Signatures;
+
+namespace Faultline.Rewriter;
+
+public sealed record RewriteRule(
+    string SourceType,
+    string SourceMethod,
+    string[] SourceParameterTypes,
+    int GenericParameterCount,
+    bool IsConstructor,
+    string TargetType,
+    string TargetMethod);
+
+public static class DefaultRewriteRules
+{
+    public static IReadOnlyList<RewriteRule> All { get; } =
+    [
+        // Time
+        Call("System.DateTime", "get_UtcNow", [], "Faultline.Interception.SimTimeHooks", "GetUtcNow"),
+        Call("System.DateTime", "get_Now", [], "Faultline.Interception.SimTimeHooks", "GetNow"),
+        Call("System.DateTimeOffset", "get_UtcNow", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetUtcNow"),
+        Call("System.DateTimeOffset", "get_Now", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetNow"),
+        Call("System.Diagnostics.Stopwatch", "GetTimestamp", [], "Faultline.Interception.SimTimeHooks", "GetTimestamp"),
+        Call("System.Environment", "get_TickCount64", [], "Faultline.Interception.SimTimeHooks", "GetTickCount64"),
+        Call("System.TimeProvider", "get_System", [], "Faultline.Interception.SimTimeHooks", "GetSystemTimeProvider"),
+
+        // Timers / Task.Delay
+        Call("System.Threading.Tasks.Task", "Delay", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        Call("System.Threading.Tasks.Task", "Delay", ["System.Int32", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
+
+        // Randomness & GUIDs
+        Call("System.Random", "get_Shared", [], "Faultline.Interception.SimRandomHooks", "GetSharedRandom"),
+        Ctor("System.Random", [], "Faultline.Interception.SimRandomHooks", "CreateRandom"),
+        Call("System.Guid", "NewGuid", [], "Faultline.Interception.SimRandomHooks", "NewGuid"),
+        Call("System.Guid", "CreateVersion7", [], "Faultline.Interception.SimRandomHooks", "CreateVersion7"),
+        Call("System.Guid", "CreateVersion7", ["System.DateTimeOffset"], "Faultline.Interception.SimRandomHooks", "CreateVersion7"),
+
+        // Task scheduling & ThreadPool
+        Call("System.Threading.Tasks.Task", "Run", ["System.Action"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        Call("System.Threading.Tasks.Task", "Run", ["System.Action", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        Call("System.Threading.Tasks.Task", "Run", ["System.Func`1<System.Threading.Tasks.Task>"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        Call("System.Threading.Tasks.Task", "Run", ["System.Func`1<System.Threading.Tasks.Task>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<!!0>"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+        Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+    ];
+
+    public static string FormatTypeSignature(TypeSignature signature) => signature switch
+    {
+        GenericParameterSignature gp => gp.ParameterType == GenericParameterType.Method
+            ? $"!!{gp.Index}"
+            : $"!{gp.Index}",
+        GenericInstanceTypeSignature gi =>
+            $"{gi.GenericType.FullName}<{string.Join(",", gi.TypeArguments.Select(FormatTypeSignature))}>",
+        SzArrayTypeSignature arr => $"{FormatTypeSignature(arr.BaseType)}[]",
+        ByReferenceTypeSignature byRef => $"{FormatTypeSignature(byRef.BaseType)}&",
+        _ => signature.FullName,
+    };
+
+    private static RewriteRule Call(
+        string sourceType,
+        string sourceMethod,
+        string[] paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, targetType, targetMethod);
+
+    private static RewriteRule GenericCall(
+        string sourceType,
+        string sourceMethod,
+        int genericParamCount,
+        string[] paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, targetType, targetMethod);
+
+    private static RewriteRule Ctor(
+        string sourceType,
+        string[] paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, ".ctor", paramTypes, GenericParameterCount: 0, IsConstructor: true, targetType, targetMethod);
+}

@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Faultline.Tests/Faultline.Tests.csproj" />
+    <Project Path="tests/Faultline.TestSubject/Faultline.TestSubject.csproj" />
   </Folder>
 </Solution>

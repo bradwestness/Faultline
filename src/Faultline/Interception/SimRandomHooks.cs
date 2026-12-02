@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Faultline.Interception;
 
 /// <summary>
@@ -5,19 +7,61 @@ namespace Faultline.Interception;
 /// </summary>
 public static class SimRandomHooks
 {
-    public static Guid NewGuid()
+    private static readonly Random SharedAdapter = new AmbientSimRandom();
+
+    /// <summary>
+    /// Replacement for <see cref="Random.Shared"/>. Routes to the active simulation PRNG when
+    /// inside a simulation, or falls back to <see cref="Random.Shared"/> outside.
+    /// </summary>
+    public static Random GetSharedRandom() => SharedAdapter;
+
+    /// <summary>
+    /// Replacement for parameterless <c>new Random()</c>. Forks a deterministic <see cref="SimRandom"/>
+    /// when inside a simulation, or creates a real <see cref="Random"/> outside.
+    /// </summary>
+    public static Random CreateRandom()
     {
-        if (SimContext.CurrentHost is { } host)
+        if (GetActiveRandom() is { } rng)
         {
-            return host.Random.NextGuid();
+            return new BoundSimRandom(rng.Fork());
         }
 
-        if (SimContext.CurrentEngine is { } engine)
+        return new Random();
+    }
+
+    public static Guid NewGuid()
+    {
+        if (GetActiveRandom() is { } rng)
         {
-            return engine.Random.NextGuid();
+            return rng.NextGuid();
         }
 
         return Guid.NewGuid();
+    }
+
+    public static Guid CreateVersion7()
+        => CreateVersion7(SimTimeHooks.GetDateTimeOffsetUtcNow());
+
+    public static Guid CreateVersion7(DateTimeOffset timestamp)
+    {
+        if (GetActiveRandom() is { } rng)
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            rng.NextBytes(bytes);
+
+            var unixMs = (ulong)timestamp.ToUnixTimeMilliseconds();
+            bytes[0] = (byte)(unixMs >> 40);
+            bytes[1] = (byte)(unixMs >> 32);
+            bytes[2] = (byte)(unixMs >> 24);
+            bytes[3] = (byte)(unixMs >> 16);
+            bytes[4] = (byte)(unixMs >> 8);
+            bytes[5] = (byte)unixMs;
+            bytes[6] = (byte)((bytes[6] & 0x0F) | 0x70);
+            bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+            return new Guid(bytes, bigEndian: true);
+        }
+
+        return Guid.CreateVersion7(timestamp);
     }
 
     public static int NextInt()
@@ -45,4 +89,63 @@ public static class SimRandomHooks
 
     private static SimRandom? GetActiveRandom()
         => SimContext.CurrentHost?.Random ?? SimContext.CurrentEngine?.Random;
+
+    private sealed class AmbientSimRandom : Random
+    {
+        public override int Next()
+            => GetActiveRandom() is { } rng ? rng.NextInt() : Shared.Next();
+
+        public override int Next(int maxValue)
+            => GetActiveRandom() is { } rng ? rng.NextInt(maxValue) : Shared.Next(maxValue);
+
+        public override int Next(int minValue, int maxValue)
+            => GetActiveRandom() is { } rng ? rng.NextInt(minValue, maxValue) : Shared.Next(minValue, maxValue);
+
+        public override long NextInt64()
+            => GetActiveRandom() is { } rng ? rng.NextInt64() : Shared.NextInt64();
+
+        public override double NextDouble()
+            => GetActiveRandom() is { } rng ? rng.NextDouble() : Shared.NextDouble();
+
+        public override float NextSingle()
+            => (float)NextDouble();
+
+        public override void NextBytes(byte[] buffer)
+            => NextBytes(buffer.AsSpan());
+
+        public override void NextBytes(Span<byte> buffer)
+        {
+            if (GetActiveRandom() is { } rng)
+            {
+                rng.NextBytes(buffer);
+            }
+            else
+            {
+                Shared.NextBytes(buffer);
+            }
+        }
+
+        protected override double Sample() => NextDouble();
+    }
+
+    private sealed class BoundSimRandom(SimRandom rng) : Random
+    {
+        public override int Next() => rng.NextInt();
+
+        public override int Next(int maxValue) => rng.NextInt(maxValue);
+
+        public override int Next(int minValue, int maxValue) => rng.NextInt(minValue, maxValue);
+
+        public override long NextInt64() => rng.NextInt64();
+
+        public override double NextDouble() => rng.NextDouble();
+
+        public override float NextSingle() => (float)rng.NextDouble();
+
+        public override void NextBytes(byte[] buffer) => rng.NextBytes(buffer);
+
+        public override void NextBytes(Span<byte> buffer) => rng.NextBytes(buffer);
+
+        protected override double Sample() => rng.NextDouble();
+    }
 }

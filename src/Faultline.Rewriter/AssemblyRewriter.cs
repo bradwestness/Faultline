@@ -1,0 +1,305 @@
+using AsmResolver.DotNet;
+using AsmResolver.DotNet.Code.Cil;
+using AsmResolver.DotNet.Signatures;
+using AsmResolver.PE.DotNet.Cil;
+
+namespace Faultline.Rewriter;
+
+public sealed record RewriteResult(
+    string AssemblyPath,
+    bool Skipped,
+    int RewrittenCallCount,
+    string? SkipReason = null);
+
+/// <summary>
+/// Rewrites compiled .NET assemblies using AsmResolver to redirect non-deterministic BCL calls
+/// (time, randomness, task scheduling) into Faultline's deterministic simulation hooks.
+/// </summary>
+public sealed class AssemblyRewriter
+{
+    private const string RewrittenAttributeFullName = "Faultline.Interception.FaultlineRewrittenAttribute";
+
+    private static readonly string[] DefaultExcludedPrefixes =
+    [
+        "System.",
+        "Microsoft.",
+        "Faultline",
+        "AsmResolver",
+        "xunit",
+        "testhost",
+        "mscorlib",
+        "netstandard",
+    ];
+
+    private readonly IReadOnlyList<RewriteRule> _rules;
+
+    public AssemblyRewriter(IReadOnlyList<RewriteRule>? rules = null)
+    {
+        _rules = rules ?? DefaultRewriteRules.All;
+    }
+
+    public RewriteResult RewriteFile(string assemblyPath, string faultlineAssemblyPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(assemblyPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(faultlineAssemblyPath);
+
+        if (!File.Exists(assemblyPath))
+        {
+            throw new FileNotFoundException("Target assembly not found.", assemblyPath);
+        }
+
+        if (!File.Exists(faultlineAssemblyPath))
+        {
+            throw new FileNotFoundException("Faultline runtime assembly not found.", faultlineAssemblyPath);
+        }
+
+        var module = ModuleDefinition.FromFile(assemblyPath);
+        if (IsAlreadyRewritten(module))
+        {
+            return new RewriteResult(assemblyPath, Skipped: true, RewrittenCallCount: 0, SkipReason: "Already rewritten");
+        }
+
+        var faultlineModule = ModuleDefinition.FromFile(faultlineAssemblyPath);
+        var importer = module.DefaultImporter;
+        var resolvedRules = ResolveRuleTargets(faultlineModule, importer);
+
+        var rewriteCount = 0;
+        foreach (var type in module.GetAllTypes())
+        {
+            foreach (var method in type.Methods)
+            {
+                if (method.CilMethodBody is not { } body)
+                {
+                    continue;
+                }
+
+                rewriteCount += RewriteMethodBody(body, resolvedRules);
+            }
+        }
+
+        if (rewriteCount == 0)
+        {
+            return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: 0);
+        }
+
+        AddRewrittenMarkerAttribute(module, faultlineModule, importer);
+
+        var tempPath = assemblyPath + ".faultline.tmp";
+        module.Write(tempPath);
+        File.Move(tempPath, assemblyPath, overwrite: true);
+
+        return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: rewriteCount);
+    }
+
+    public IReadOnlyList<RewriteResult> RewriteDirectory(
+        string directoryPath,
+        string faultlineAssemblyPath,
+        IReadOnlyCollection<string>? includeAssemblies = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        var results = new List<RewriteResult>();
+
+        var includeSet = includeAssemblies is { Count: > 0 }
+            ? new HashSet<string>(includeAssemblies, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        foreach (var dllPath in Directory.EnumerateFiles(directoryPath, "*.dll", SearchOption.TopDirectoryOnly))
+        {
+            var fileName = Path.GetFileName(dllPath);
+            var assemblyName = Path.GetFileNameWithoutExtension(dllPath);
+
+            if (includeSet is not null)
+            {
+                if (!includeSet.Contains(fileName) && !includeSet.Contains(assemblyName))
+                {
+                    continue;
+                }
+            }
+            else if (IsExcludedByDefault(assemblyName))
+            {
+                continue;
+            }
+
+            results.Add(RewriteFile(dllPath, faultlineAssemblyPath));
+        }
+
+        return results;
+    }
+
+    private static bool IsExcludedByDefault(string assemblyName)
+    {
+        foreach (var prefix in DefaultExcludedPrefixes)
+        {
+            if (assemblyName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsAlreadyRewritten(ModuleDefinition module)
+    {
+        if (module.Assembly is null)
+        {
+            return false;
+        }
+
+        return module.Assembly.CustomAttributes.Any(
+            attr => attr.Constructor?.DeclaringType?.FullName == RewrittenAttributeFullName);
+    }
+
+    private static void AddRewrittenMarkerAttribute(
+        ModuleDefinition targetModule,
+        ModuleDefinition faultlineModule,
+        ReferenceImporter importer)
+    {
+        if (targetModule.Assembly is null)
+        {
+            return;
+        }
+
+        var attrType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == RewrittenAttributeFullName)
+            ?? throw new InvalidOperationException($"Could not find {RewrittenAttributeFullName} in Faultline assembly.");
+
+        var ctor = attrType.Methods.First(m => m.IsConstructor && m.Parameters.Count == 0);
+        var importedCtor = (ICustomAttributeType)importer.ImportMethod(ctor);
+        targetModule.Assembly.CustomAttributes.Add(new CustomAttribute(importedCtor, new CustomAttributeSignature()));
+    }
+
+    private Dictionary<RuleKey, IMethodDefOrRef> ResolveRuleTargets(
+        ModuleDefinition faultlineModule,
+        ReferenceImporter importer)
+    {
+        var map = new Dictionary<RuleKey, IMethodDefOrRef>();
+
+        foreach (var rule in _rules)
+        {
+            var targetType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == rule.TargetType)
+                ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");
+
+            var targetMethod = FindMatchingMethod(targetType, rule.TargetMethod, rule.SourceParameterTypes, rule.GenericParameterCount)
+                ?? throw new InvalidOperationException(
+                    $"Target hook method '{rule.TargetType}.{rule.TargetMethod}({string.Join(", ", rule.SourceParameterTypes)})' not found in Faultline assembly.");
+
+            var key = new RuleKey(
+                rule.SourceType,
+                rule.SourceMethod,
+                string.Join("|", rule.SourceParameterTypes),
+                rule.GenericParameterCount,
+                rule.IsConstructor);
+
+            map[key] = importer.ImportMethod(targetMethod);
+        }
+
+        return map;
+    }
+
+    private static MethodDefinition? FindMatchingMethod(
+        TypeDefinition type,
+        string methodName,
+        string[] expectedParamTypes,
+        int genericParamCount)
+    {
+        foreach (var method in type.Methods)
+        {
+            if (method.Name != methodName || method.Signature is null)
+            {
+                continue;
+            }
+
+            if (method.GenericParameters.Count != genericParamCount)
+            {
+                continue;
+            }
+
+            if (method.Signature.ParameterTypes.Count != expectedParamTypes.Length)
+            {
+                continue;
+            }
+
+            var match = true;
+            for (var i = 0; i < expectedParamTypes.Length; i++)
+            {
+                if (DefaultRewriteRules.FormatTypeSignature(method.Signature.ParameterTypes[i]) != expectedParamTypes[i])
+                {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match)
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    private static int RewriteMethodBody(CilMethodBody body, Dictionary<RuleKey, IMethodDefOrRef> rules)
+    {
+        var count = 0;
+
+        foreach (var instruction in body.Instructions)
+        {
+            var isNewObj = instruction.OpCode == CilOpCodes.Newobj;
+            var isCall = instruction.OpCode == CilOpCodes.Call || instruction.OpCode == CilOpCodes.Callvirt;
+
+            if (!isCall && !isNewObj)
+            {
+                continue;
+            }
+
+            if (instruction.Operand is MethodSpecification methodSpec && methodSpec.Method is { } genericBase)
+            {
+                if (TryBuildKey(genericBase, isConstructor: false, out var key) && rules.TryGetValue(key, out var replacement))
+                {
+                    instruction.Operand = new MethodSpecification(replacement, methodSpec.Signature);
+                    count++;
+                }
+            }
+            else if (instruction.Operand is IMethodDefOrRef methodRef)
+            {
+                if (TryBuildKey(methodRef, isNewObj, out var key) && rules.TryGetValue(key, out var replacement))
+                {
+                    if (isNewObj)
+                    {
+                        instruction.OpCode = CilOpCodes.Call;
+                    }
+
+                    instruction.Operand = replacement;
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private static bool TryBuildKey(IMethodDefOrRef methodRef, bool isConstructor, out RuleKey key)
+    {
+        if (methodRef.DeclaringType is null || methodRef.Name is null || methodRef.Signature is null)
+        {
+            key = default;
+            return false;
+        }
+
+        var paramKey = string.Join("|", methodRef.Signature.ParameterTypes.Select(DefaultRewriteRules.FormatTypeSignature));
+        key = new RuleKey(
+            methodRef.DeclaringType.FullName,
+            methodRef.Name.Value,
+            paramKey,
+            methodRef.Signature.GenericParameterCount,
+            isConstructor);
+        return true;
+    }
+
+    private readonly record struct RuleKey(
+        string DeclaringType,
+        string MethodName,
+        string ParamKey,
+        int GenericParameterCount,
+        bool IsConstructor);
+}
