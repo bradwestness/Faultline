@@ -1,0 +1,52 @@
+# Faultline
+
+**Deterministic simulation testing (DST) for .NET**, inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationDB's simulation engine.
+
+Faultline runs concurrent and distributed C# `async`/`await` systems inside a **single-threaded, seed-driven discrete-event simulator**—giving you virtual time, deterministic task interleaving, simulated networks, fault injection, and exact seed-based bug replay.
+
+## Goals
+
+- **Zero production footprint** — Production projects never reference Faultline; interception happens in test builds.
+- **Bit-for-bit deterministic replay** — Every failure prints a `ulong` seed that reproduces the exact same interleaving, timestamps, and random numbers on any machine.
+- **Fast virtual time** — Multi-minute timeouts and election intervals execute in microseconds.
+- **Multi-host in one process** — Run a full cluster of virtual hosts with independent clocks, network partitions, latency, and crash/restart semantics.
+
+## Solution Structure
+
+- `src/Faultline` — Core deterministic simulation runtime (`SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, and interception hooks).
+- `src/Faultline.Rewriter` — *(Milestone 2)* MSBuild-integrated IL rewriter (`AsmResolver`) to transparently redirect BCL time, randomness, scheduling, and networking calls in test builds.
+- `src/Faultline.Testing` — *(Milestone 4)* Test framework integration (`[SimTest]`, multi-seed exploration, failure replay).
+- `src/Faultline.Analyzers` — *(Milestone 4)* Roslyn analyzers that flag non-deterministic escapes (`new Thread`, `Parallel.*`, P/Invoke, etc.).
+- `tests/Faultline.Tests` — Unit and determinism verification tests.
+
+## Roadmap
+
+- [x] **Milestone 1:** Deterministic discrete-event core (`SimWorld`, `SimEngine`, `SimHost`, `SimClock` / `TimeProvider`, `Xoshiro256StarStar` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, deadlock detection, and interception hooks).
+- [ ] **Milestone 2:** MSBuild IL rewriter (`AsmResolver`) for `DateTime`, `Stopwatch`, `Task.Delay`, `Task.Run`, `ThreadPool`, `Random`, and `Guid`.
+- [ ] **Milestone 3:** In-memory virtual network (`SimNetwork`, `SimStream`, `TcpClient`/`TcpListener` + `SocketsHttpHandler` interception, partitions, latency/drops, crash/restart).
+- [ ] **Milestone 4:** `[SimTest]` multi-seed runner, trace export, and Roslyn non-determinism analyzers.
+
+## Quick Example (Milestone 1)
+
+```csharp
+using Faultline;
+
+var world = new SimWorld(new SimWorldOptions { Seed = 42 });
+
+world.Run(async sim =>
+{
+    var hostA = sim.AddHost("node-a", async host =>
+    {
+        await host.DelayAsync(TimeSpan.FromSeconds(5));
+        // Runs in virtual time with deterministic host.Clock and host.Random
+    });
+
+    await sim.DelayAsync(TimeSpan.FromSeconds(10));
+});
+```
+
+## Building & Testing
+
+```bash
+dotnet test
+```
