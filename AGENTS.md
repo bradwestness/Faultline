@@ -50,7 +50,7 @@ After every notable feature, API change, milestone, or bug fix, keep all user-fa
 1. **`CHANGELOG.md`** — Add a concise entry under `## [Unreleased]` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the single historical record of completed work.
 2. **`ROADMAP.md`** — Keep the roadmap strictly forward-looking in **Now / Next / Later** order (prioritized by value/impact). **Remove** items once implemented (they belong in `CHANGELOG.md`, not as checked boxes in `ROADMAP.md`), add newly discovered enhancements, and re-prioritize as the library evolves.
 3. **`docs/` (GitHub Wiki)** — Update relevant pages in `docs/` (and `docs/_Sidebar.md` if pages are added/renamed/removed). Remember `publish-wiki.yml` syncs `docs/` with `rsync --delete`.
-4. **`README.md`** — Keep quick-start examples, package lists, and roadmap summary accurate. Always use **absolute GitHub/website URLs** (never relative repo links) because `README.md` is embedded in NuGet packages.
+4. **`README.md`** — Keep quick-start examples, package lists, and roadmap summary accurate. Always use **pure Markdown (no raw HTML)** and **absolute GitHub/website URLs** (never relative repo links) because `README.md` is embedded in NuGet packages and NuGet.org escapes raw HTML.
 5. **`site/index.html` (`https://faultline.westness.cc`)** — Update the landing page pillars, example snippet, or install commands whenever headline capabilities change.
 6. **`tests/Faultline.Tests/`** — Every new feature or bug fix must include deterministic replay tests (and E2E `Faultline.TestSubject` tests for new IL rewrite rules).
 

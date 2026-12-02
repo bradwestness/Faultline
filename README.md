@@ -1,18 +1,16 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/bradwestness/Faultline/main/assets/logo.png" alt="Faultline Logo" width="128" />
-</p>
+[![Faultline Logo](https://raw.githubusercontent.com/bradwestness/Faultline/main/assets/icon.png)](https://faultline.westness.cc/)
 
-<h1 align="center">Faultline</h1>
+# Faultline
 
-<p align="center">
-  <strong>Deterministic simulation testing (DST) for .NET 10 &amp; .NET 11</strong><br />
-  <em>&ldquo;They tell me the fault line runs right through here.&rdquo;</em><br />
-  <a href="https://faultline.westness.cc">Website</a> &middot;
-  <a href="https://faultline.westness.cc/api/">API Docs</a> &middot;
-  <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a> &middot;
-  <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a> &middot;
-  <a href="https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md">Changelog</a>
-</p>
+[![CI](https://github.com/bradwestness/Faultline/actions/workflows/ci.yml/badge.svg)](https://github.com/bradwestness/Faultline/actions/workflows/ci.yml)
+[![Website & API Docs](https://github.com/bradwestness/Faultline/actions/workflows/publish-docs.yml/badge.svg)](https://faultline.westness.cc/)
+[![NuGet](https://img.shields.io/nuget/v/Faultline.svg)](https://www.nuget.org/packages/Faultline/)
+[![.NET 10 / 11](https://img.shields.io/badge/.NET-10.0%20%7C%2011.0-512BD4)](https://dotnet.microsoft.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/bradwestness/Faultline/blob/main/LICENSE)
+
+**Deterministic simulation testing (DST) for .NET 10 & .NET 11** — *"They tell me the fault line runs right through here."*
+
+[Website](https://faultline.westness.cc) · [API Docs](https://faultline.westness.cc/api/) · [Wiki](https://github.com/bradwestness/Faultline/wiki) · [Roadmap](https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md) · [Changelog](https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md)
 
 You don't know when a partition, clock skew, or crash will hit in production—you just know it's gonna be. Inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationDB's simulation engine, Faultline runs concurrent and distributed C# `async`/`await` systems inside a **single-threaded, seed-driven discrete-event simulator**—giving you virtual time, deterministic task interleaving, simulated networks, durable storage crash faults, and exact seed-based bug replay.
 
