@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **CLI Tool Command Name (`dotnet-faultline`):** Renamed `Faultline.Tool`'s `<ToolCommandName>` to `dotnet-faultline` so it integrates natively as `dotnet faultline <audit|inspect|rewrite|fuzz|replay>`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

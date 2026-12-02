@@ -148,7 +148,7 @@ public sealed class DnsTraceAndFuzzTests
             testRunner: (_, env) => env["FAULTLINE_SEED"] == "3" ? 1 : 0);
 
         Assert.Equal(1, failCode);
-        Assert.Contains("faultline replay MyTests.csproj --seed 3", failErr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("dotnet faultline replay MyTests.csproj --seed 3", failErr.ToString(), StringComparison.Ordinal);
 
         using var replayOut = new StringWriter();
         using var replayErr = new StringWriter();

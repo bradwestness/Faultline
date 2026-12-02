@@ -13,7 +13,7 @@ Guidance for AI agents and contributors working in this repository.
 - `src/Faultline.Rewriter/` — `AsmResolver.DotNet`-based IL rewriter CLI & library (`Faultline.Rewriter` NuGet package). Depends **only** on `AsmResolver.DotNet`.
 - `src/Faultline.Testing/` — Multi-seed simulation runner (`SimRunner`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute (`Faultline.Testing` NuGet package).
 - `src/Faultline.Analyzers/` — `netstandard2.0` Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`/PLINQ, `Thread.Sleep`, P/Invoke). Packaged as a `DevelopmentDependency` (`Faultline.Analyzers` NuGet package).
-- `src/Faultline.Tool/` — Global .NET CLI tool (`Faultline.Tool`, command `faultline`) providing `audit`, `inspect`, and `rewrite`.
+- `src/Faultline.Tool/` — Global .NET CLI tool (`Faultline.Tool`, command `dotnet-faultline` / `dotnet faultline`) providing `audit`, `inspect`, `rewrite`, `fuzz`, and `replay`.
 - `src/Directory.Build.props` — Enables `Ferrous.Analyzers` (`PrivateAssets="all"`) across all production packages in `src/`.
 - `build/Faultline.targets` — MSBuild `AfterTargets="Build"` hook that runs `Faultline.Rewriter` on configured test output assemblies.
 - `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`) verified under `tests/Faultline.Tests/`.
