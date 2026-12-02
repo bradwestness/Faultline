@@ -1,44 +1,23 @@
 # Faultline Roadmap
 
-This document tracks the planned milestones for **Faultline**, a deterministic simulation testing (DST) library for .NET inspired by Rust's MadSim and FoundationDB's simulation engine.
+This is a living, prioritized roadmap organized into **Now / Next / Later** by impact. Completed work moves off this roadmap and into [`CHANGELOG.md`](CHANGELOG.md).
 
-## Milestone 1 — Deterministic Core *(Completed)*
+## Now
 
-- [x] Single-threaded discrete-event simulation engine (`SimEngine`, `SimWorld`, `SimWorldOptions`)
-- [x] Cross-platform seeded PRNG (`Xoshiro256**` via `SplitMix64`) with deterministic `Fork()` and `Shuffle()`
-- [x] Virtual `TimeProvider` (`SimClock`) with per-host clock offsets and deterministic `ITimer`
-- [x] Deterministic `TaskScheduler` + `SynchronizationContext` with `AsyncLocal<SimHost>` affinity
-- [x] Seeded random task interleaving (`RandomInterleaving`) and `Fifo` scheduling policies
-- [x] Host `Crash()` / `Restart()` lifecycle
-- [x] Automatic deadlock detection (`SimDeadlockException`) and step/duration timeout guards (`SimTimeoutException`)
-- [x] Transparent pass-through interception hooks (`SimTimeHooks`, `SimRandomHooks`, `SimSchedulerHooks`)
+- **Bundled NuGet MSBuild packaging** — Ship `Faultline.Rewriter` and `buildTransitive/Faultline.targets` inside the NuGet package so consuming test projects get automatic IL rewriting from a single `dotnet add package Faultline` with zero manual `<Import>`.
+- **Expanded BCL IL interception** — Add rewriter rules for `PeriodicTimer`, `System.Threading.Timer`, `TcpClient`, and `TcpListener` so more unmodified networking and timer code runs transparently under `SimWorld`.
+- **CI coverage floor** — Enforce a line-coverage floor in `.github/workflows/ci.yml` across `Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, and `Faultline.Analyzers`.
 
-## Milestone 2 — AsmResolver IL Rewriter & MSBuild Integration *(Completed)*
+## Next
 
-- [x] `AsmResolver.DotNet`-based IL rewriter (`Faultline.Rewriter`) with idempotent `[FaultlineRewrittenAttribute]`
-- [x] Rewriting of `DateTime`, `DateTimeOffset`, `Stopwatch`, `Environment.TickCount64`, `TimeProvider.System`
-- [x] Rewriting of `Task.Delay`, `Task.Run` (including generic `Task.Run<T>`), and `ThreadPool.QueueUserWorkItem`
-- [x] Rewriting of `Random.Shared` (`AmbientSimRandom`), parameterless `new Random()` (`BoundSimRandom`), `Guid.NewGuid()`, and `Guid.CreateVersion7()`
-- [x] Automatic post-build MSBuild integration (`build/Faultline.targets`)
-- [x] End-to-end verification against a zero-Faultline-dependency `Faultline.TestSubject` assembly
+- **Clock drift rates** — Support per-host ppm clock drift on `SimClock` (in addition to static offsets) to uncover lease-expiry and distributed lock bugs over long virtual runs.
+- **Packet reordering & duplication faults** — Extend `SimNetwork` with configurable packet duplication, out-of-order datagram delivery (`SimUdpSocket`), and bandwidth throttling.
+- **Additional Roslyn determinism analyzers (`FL0005+`)** — Flag `unsafe` blocks, `GC.Collect` / finalizer side effects, `ConcurrentDictionary` non-deterministic iteration patterns, and `ConfigureAwait(false)` pitfalls in simulated assemblies.
+- **NuGet `v0.1.0` initial release** — Publish `Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, and `Faultline.Analyzers` via OIDC Trusted Publishing and cut the first GitHub Release.
 
-## Milestone 3 — Virtual Network & Fault Injection *(Completed)*
+## Later
 
-- [x] In-memory virtual network (`SimNetwork`, `SimLinkConfig`) with per-link latency, jitter, and packet drop probability
-- [x] Symmetric and asymmetric network partitions (`Partition`, `PartitionOneWay`, `Isolate`, `Heal`, `HealAll`)
-- [x] In-memory FIFO `SimStream` & `SimListener` with abrupt TCP RST on `SimHost.Crash()` and port rebind on `Restart()`
-- [x] Deterministic single-threaded `SimHttpMessageHandler` + IL interception for `new HttpClient()` and `new SocketsHttpHandler()`
-- [x] `CancellationTokenSource.CancelAfter` IL interception (instance-method rewriting support in `Faultline.Rewriter`)
-
-## Milestone 4 — Test Runner Ergonomics & Safety Analyzers *(Completed)*
-
-- [x] `Faultline.Testing`: `SimRunner` (`Explore`, `Replay`, `AssertDeterministic`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute for multi-seed exploration and single-seed replay
-- [x] Bounded execution trace recorder (`SimTrace`, `SimWorldOptions.EnableTracing`) with formatted failure tail
-- [x] `Faultline.Analyzers`: Roslyn analyzers (`FL0001` `new Thread`, `FL0002` `Parallel.*`/PLINQ, `FL0003` `Thread.Sleep`, `FL0004` P/Invoke)
-- [x] NuGet packaging across all four packages (`Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`) wired into CI and OIDC release workflows
-
-## Future / Stretch
-
-- [x] Virtual durable filesystem (`SimFileSystem`) with simulated `fsync`, torn writes, and crash-loss of unflushed buffers + `WriteAheadLog` and `LeaderElection` samples
-- [ ] Seed shrinking / minimal failure timeline discovery
-- [ ] Optional `SimClock` drift rates (ppm clock skew over long virtual runs)
+- **Seed shrinking & minimal repro timelines** — Automatically bisect/minimize failing multi-host fault schedules to produce the shortest human-readable failure trace.
+- **ASP.NET Core / Kestrel virtual transport** — Provide a `SimConnectionListenerFactory` (`IConnectionListenerFactory`) so real ASP.NET Core Minimal APIs and gRPC services run unmodified over `SimNetwork` in-process.
+- **Structured trace export** — Export `SimTrace` timelines to JSON / Chrome Trace Event Format (`chrome://tracing` / Perfetto) for visual debugging of distributed races.
+- **`System.IO.File` IL interception** — Optionally redirect `File.ReadAllBytesAsync` / `File.WriteAllBytesAsync` / `FileStream` calls in unmodified production assemblies straight into `SimHost.FileSystem`.

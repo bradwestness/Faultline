@@ -43,8 +43,8 @@ Guidance for AI agents and contributors working in this repository.
 
 After every notable feature, API change, milestone, or bug fix, keep all user-facing artifacts up to date in the same PR/commit:
 
-1. **`CHANGELOG.md`** — Add a concise entry under `## [Unreleased]` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-2. **`ROADMAP.md`** — Check off completed items and adjust upcoming milestone details if scope evolved.
+1. **`CHANGELOG.md`** — Add a concise entry under `## [Unreleased]` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the single historical record of completed work.
+2. **`ROADMAP.md`** — Keep the roadmap strictly forward-looking in **Now / Next / Later** order (prioritized by value/impact). **Remove** items once implemented (they belong in `CHANGELOG.md`, not as checked boxes in `ROADMAP.md`), add newly discovered enhancements, and re-prioritize as the library evolves.
 3. **`docs/` (GitHub Wiki)** — Update relevant pages in `docs/` (and `docs/_Sidebar.md` if pages are added/renamed/removed). Remember `publish-wiki.yml` syncs `docs/` with `rsync --delete`.
 4. **`README.md`** — Keep quick-start examples, package lists, and roadmap summary accurate. Always use **absolute GitHub/website URLs** (never relative repo links) because `README.md` is embedded in NuGet packages.
 5. **`site/index.html` (`https://faultline.westness.cc`)** — Update the landing page pillars, example snippet, or install commands whenever headline capabilities change.

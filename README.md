@@ -31,12 +31,14 @@ You don't know when a partition, clock skew, or crash will hit in production—y
 - `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`).
 - `tests/Faultline.Tests` — Unit, determinism, IL-rewriting, network, filesystem, analyzer, and sample verification tests.
 
-## Roadmap
+## Capabilities
 
-- [x] **Milestone 1:** Deterministic discrete-event core (`SimWorld`, `SimEngine`, `SimHost`, `SimClock` / `TimeProvider`, `Xoshiro256StarStar` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, deadlock detection, and interception hooks).
-- [x] **Milestone 2:** MSBuild IL rewriter (`AsmResolver`) for `DateTime`, `DateTimeOffset`, `Stopwatch`, `Environment.TickCount64`, `TimeProvider.System`, `Task.Delay`, `Task.Run`, `ThreadPool.QueueUserWorkItem`, `Random.Shared`, `new Random()`, `Guid.NewGuid()`, and `Guid.CreateVersion7()`.
-- [x] **Milestone 3:** In-memory virtual network (`SimNetwork`, `SimStream`, `SimListener`, `SimHttpMessageHandler`, `HttpClient` / `SocketsHttpHandler` / `CancellationTokenSource.CancelAfter` interception, partitions, latency/drops, crash TCP RST).
-- [x] **Milestone 4:** `SimTrace` recorder, `Faultline.Testing` (`SimRunner.Explore`/`Replay`/`AssertDeterministic` + xUnit `[SimSeeds]`), `Faultline.Analyzers` (`FL0001`–`FL0004`), and multi-package NuGet/CI/release pipelines.
+- **Deterministic discrete-event core** — `SimWorld`, `SimEngine`, `SimHost`, `SimClock` (`TimeProvider`), `Xoshiro256**` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, `SimTrace`, and deadlock/timeout detection.
+- **Transparent IL rewriting** — `Faultline.Rewriter` (`AsmResolver.DotNet`) + MSBuild `AfterBuild` integration for `DateTime`, `DateTimeOffset`, `Stopwatch`, `Environment.TickCount64`, `TimeProvider.System`, `Task.Delay`, `Task.Run`, `ThreadPool.QueueUserWorkItem`, `CancellationTokenSource.CancelAfter`, `Random.Shared`, `new Random()`, `Guid.NewGuid()`, `Guid.CreateVersion7()`, `HttpClient`, and `SocketsHttpHandler`.
+- **Virtual network & durable storage** — In-memory `SimNetwork` (latency, jitter, packet drop, symmetric/asymmetric partitions), FIFO `SimStream` & `SimListener`, single-threaded `SimHttpMessageHandler`, host `Crash()` (TCP RST) / `Restart()`, and `SimFileSystem` (`fsync`, crash-loss, torn writes).
+- **Testing & safety analyzers** — `SimRunner` (`Explore`/`Replay`/`AssertDeterministic`), xUnit `[SimSeeds]`, and Roslyn analyzers `FL0001`–`FL0004`.
+
+See the prioritized [Roadmap](https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md) for what's coming **Now / Next / Later**, and [CHANGELOG.md](https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md) for shipped history.
 
 ## Quick Example (Milestone 1)
 
