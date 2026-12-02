@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Faultline;
 
 public enum SimSchedulingPolicy
@@ -49,4 +51,29 @@ public sealed record SimWorldOptions
     /// Maximum number of trace entries retained when <see cref="EnableTracing"/> is true.
     /// </summary>
     public int TraceCapacity { get; init; } = 512;
+
+    /// <summary>
+    /// Builds options honoring <c>FAULTLINE_SEED</c> and <c>FAULTLINE_TRACE</c> environment variables.
+    /// </summary>
+    public static SimWorldOptions FromEnvironment(ulong defaultSeed = 1)
+    {
+        var seed = TryGetEnvironmentSeed() ?? defaultSeed;
+        var traceEnv = Environment.GetEnvironmentVariable("FAULTLINE_TRACE");
+        var enableTracing = string.Equals(traceEnv, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(traceEnv, "true", StringComparison.OrdinalIgnoreCase);
+
+        return new SimWorldOptions
+        {
+            Seed = seed,
+            EnableTracing = enableTracing,
+        };
+    }
+
+    public static ulong? TryGetEnvironmentSeed()
+    {
+        var raw = Environment.GetEnvironmentVariable("FAULTLINE_SEED");
+        return ulong.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
+    }
 }

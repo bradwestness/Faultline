@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Faultline.Network;
 
 namespace Faultline.Interception;
@@ -43,5 +45,47 @@ public static class SimNetworkHooks
         }
 
         return new HttpClient(new SimHttpMessageHandler(world, SimContext.CurrentHost), disposeHandler: true);
+    }
+
+    public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress)
+        => GetHostAddressesAsync(hostNameOrAddress, CancellationToken.None);
+
+    public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress, CancellationToken cancellationToken)
+    {
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return Dns.GetHostAddressesAsync(hostNameOrAddress, cancellationToken);
+        }
+
+        if (IPAddress.TryParse(hostNameOrAddress, out var parsed))
+        {
+            return Task.FromResult<IPAddress[]>([parsed]);
+        }
+
+        if (world.Hosts.TryGetValue(hostNameOrAddress, out var host))
+        {
+            return Task.FromResult<IPAddress[]>([host.Address]);
+        }
+
+        return Task.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+    }
+
+    public static Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress)
+        => GetHostEntryAsync(hostNameOrAddress, CancellationToken.None);
+
+    public static async Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress, CancellationToken cancellationToken)
+    {
+        if (!SimContext.IsSimulating)
+        {
+            return await Dns.GetHostEntryAsync(hostNameOrAddress, cancellationToken);
+        }
+
+        var addresses = await GetHostAddressesAsync(hostNameOrAddress, cancellationToken);
+        return new IPHostEntry
+        {
+            HostName = hostNameOrAddress,
+            AddressList = addresses,
+            Aliases = [],
+        };
     }
 }

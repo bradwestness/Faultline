@@ -28,3 +28,11 @@ faultline inspect ./bin/Release/net10.0/MyService.dll
 ### `faultline rewrite --faultline <Faultline.dll> [--dir <dir>] [--assemblies <a;b>] [--file <dll>]`
 
 Runs `Faultline.Rewriter` standalone for custom build or CI pipelines.
+
+### `faultline fuzz <test-project> [--seeds N] [--start S] [--filter F]`
+
+Explores `N` sequential seeds by invoking `dotnet test` with `FAULTLINE_SEED` set, stopping on the first failure and printing the exact replay command.
+
+### `faultline replay <test-project> --seed <seed> [--filter F]`
+
+Replays a single failing seed with `FAULTLINE_SEED=<seed>` and `FAULTLINE_TRACE=1` enabled.

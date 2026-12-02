@@ -55,6 +55,10 @@ public static class DefaultRewriteRules
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
 
         // Cancellation timers
         Ctor("System.Threading.CancellationTokenSource", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
@@ -62,9 +66,13 @@ public static class DefaultRewriteRules
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
 
-        // Networking / HTTP
+        // Networking / HTTP / DNS
         Ctor("System.Net.Http.SocketsHttpHandler", [], "Faultline.Interception.SimNetworkHooks", "CreateSocketsHttpHandler"),
         Ctor("System.Net.Http.HttpClient", [], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
+        Call("System.Net.Dns", "GetHostAddressesAsync", ["System.String"], "Faultline.Interception.SimNetworkHooks", "GetHostAddressesAsync"),
+        Call("System.Net.Dns", "GetHostAddressesAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimNetworkHooks", "GetHostAddressesAsync"),
+        Call("System.Net.Dns", "GetHostEntryAsync", ["System.String"], "Faultline.Interception.SimNetworkHooks", "GetHostEntryAsync"),
+        Call("System.Net.Dns", "GetHostEntryAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimNetworkHooks", "GetHostEntryAsync"),
 
         // Filesystem (System.IO.File)
         Call("System.IO.File", "ReadAllBytesAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimFileHooks", "ReadAllBytesAsync"),
@@ -111,6 +119,15 @@ public static class DefaultRewriteRules
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: false, targetType, targetMethod);
+
+    private static RewriteRule GenericInstanceCall(
+        string sourceType,
+        string sourceMethod,
+        int genericParamCount,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod);
 
     private static RewriteRule Ctor(
         string sourceType,

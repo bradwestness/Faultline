@@ -61,6 +61,12 @@ public static class SimRunner
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seedCount);
         ArgumentNullException.ThrowIfNull(scenario);
 
+        if (SimWorldOptions.TryGetEnvironmentSeed() is { } overrideSeed)
+        {
+            Replay(overrideSeed, scenario, baseOptions);
+            return;
+        }
+
         for (var i = 0; i < seedCount; i++)
         {
             var seed = startSeed + checked((ulong)i);

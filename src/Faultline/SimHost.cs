@@ -1,3 +1,4 @@
+using System.Net;
 using Faultline.Network;
 using Faultline.Storage;
 
@@ -29,6 +30,7 @@ public sealed class SimHost : IDisposable
         _engine = engine;
         HostId = hostId;
         Name = name;
+        Address = CreateVirtualAddress(hostId);
         _entrypoint = entrypoint;
         Clock = new SimClock(engine, this, clockOffset, clockDriftPpm);
         Random = engine.Random.Fork();
@@ -38,6 +40,20 @@ public sealed class SimHost : IDisposable
     public int HostId { get; }
 
     public string Name { get; }
+
+    /// <summary>
+    /// Deterministic virtual IPv4 address assigned to this host (e.g., <c>10.0.0.1</c>).
+    /// </summary>
+    public IPAddress Address { get; }
+
+    private static IPAddress CreateVirtualAddress(int hostId)
+    {
+        var third = (hostId >> 8) & 0xFF;
+        var fourth = hostId & 0xFF;
+#pragma warning disable FE0415 // Masked to 0..255 above
+        return new IPAddress([(byte)10, (byte)0, (byte)third, (byte)fourth]);
+#pragma warning restore FE0415
+    }
 
     public SimClock Clock { get; }
 

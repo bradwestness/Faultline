@@ -14,12 +14,14 @@
 | `Task.Delay(...)` (all overloads) | `SimTimeHooks.Delay(...)` |
 | `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
+| `Task.Factory.StartNew(...)` (sync & generic) | `SimSchedulerHooks.StartNew(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
 | `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
 | `new HttpClient()`, `new SocketsHttpHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` |
+| `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
 | `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, `Delete` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
 
 ## Idempotency & Pass-Through Safety

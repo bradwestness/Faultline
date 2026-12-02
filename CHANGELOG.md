@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Virtual DNS & `Task.Factory.StartNew` Interception:** Added deterministic virtual IPv4 addresses (`SimHost.Address`, `10.0.x.y`), `Dns.GetHostAddressesAsync`/`GetHostEntryAsync` interception, and generic/non-generic `TaskFactory.StartNew` interception.
+- **Structured Trace Export:** Added AOT-safe `SimTrace.ToJson()` and `SimTrace.ToChromeTraceJson()` (`chrome://tracing` and Perfetto compatible).
+- **Environment-Driven Replay & Fuzz CLI:** Added `SimWorldOptions.FromEnvironment()` (`FAULTLINE_SEED` / `FAULTLINE_TRACE`), `SimRunner.Explore` automatic `FAULTLINE_SEED` override, and `faultline fuzz` / `faultline replay` commands in `Faultline.Tool`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

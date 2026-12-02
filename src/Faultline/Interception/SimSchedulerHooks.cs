@@ -119,4 +119,16 @@ public static class SimSchedulerHooks
 
         return ThreadPool.QueueUserWorkItem(callBack, state);
     }
+
+    public static Task StartNew(TaskFactory factory, Action action)
+        => SimContext.IsSimulating ? Run(action) : factory.StartNew(action);
+
+    public static Task StartNew(TaskFactory factory, Action action, CancellationToken cancellationToken)
+        => SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function)
+        => SimContext.IsSimulating ? Run(function) : factory.StartNew(function);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken)
+        => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
 }

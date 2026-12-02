@@ -261,6 +261,11 @@ public sealed class AssemblyRewriter
             {
                 if (TryBuildKey(genericBase, isConstructor: false, out var key) && rules.TryGetValue(key, out var replacement))
                 {
+                    if (instruction.OpCode == CilOpCodes.Callvirt)
+                    {
+                        instruction.OpCode = CilOpCodes.Call;
+                    }
+
                     instruction.Operand = new MethodSpecification(replacement, methodSpec.Signature);
                     count++;
                 }

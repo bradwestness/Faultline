@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 
 namespace Faultline.TestSubject;
@@ -65,5 +66,17 @@ public static class UnmodifiedNetworkClient
         RandomNumberGenerator.Fill(filled);
         var generated = RandomNumberGenerator.GetBytes(16);
         return (filled, generated, DateTime.Today, Environment.TickCount);
+    }
+
+    public static async Task<(IPAddress[] Addresses, string EntryHost, int Computed)> ResolveDnsAndStartNewAsync(string hostName)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(hostName);
+        var entry = await Dns.GetHostEntryAsync(hostName);
+
+        var sideEffect = 0;
+        await Task.Factory.StartNew(() => sideEffect = 21);
+        var computed = await Task.Factory.StartNew(() => sideEffect * 2);
+
+        return (addresses, entry.HostName, computed);
     }
 }
