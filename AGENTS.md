@@ -13,6 +13,7 @@ Guidance for AI agents and contributors working in this repository.
 - `src/Faultline.Testing/` — Multi-seed simulation runner (`SimRunner`), `SimRunFailureException`, and xUnit `[SimSeeds]` data attribute (`Faultline.Testing` NuGet package).
 - `src/Faultline.Analyzers/` — `netstandard2.0` Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`/PLINQ, `Thread.Sleep`, P/Invoke). Packaged as a `DevelopmentDependency` (`Faultline.Analyzers` NuGet package).
 - `build/Faultline.targets` — MSBuild `AfterTargets="Build"` hook that runs `Faultline.Rewriter` on configured test output assemblies.
+- `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`) verified under `tests/Faultline.Tests/`.
 - `tests/Faultline.TestSubject/` — Zero-Faultline-dependency sample library used to verify transparent IL rewriting end-to-end. **Never add a reference to `Faultline` in this project.**
 - `tests/Faultline.Tests/` — xUnit test suite covering `SimRandom`, `SimWorld`, `SimNetwork`, `Faultline.Rewriter`, `Faultline.Testing`, `SimTrace`, and `Faultline.Analyzers`.
 - `docs/` — **User-facing documentation** automatically synced to the GitHub Wiki via `.github/workflows/publish-wiki.yml`.

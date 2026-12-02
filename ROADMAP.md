@@ -39,6 +39,6 @@ This document tracks the planned milestones for **Faultline**, a deterministic s
 
 ## Future / Stretch
 
-- [ ] Virtual durable filesystem (`SimFileSystem`) with simulated `fsync`, torn writes, and crash-loss of unflushed buffers
+- [x] Virtual durable filesystem (`SimFileSystem`) with simulated `fsync`, torn writes, and crash-loss of unflushed buffers + `WriteAheadLog` and `LeaderElection` samples
 - [ ] Seed shrinking / minimal failure timeline discovery
 - [ ] Optional `SimClock` drift rates (ppm clock skew over long virtual runs)

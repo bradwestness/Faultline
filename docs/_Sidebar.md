@@ -3,6 +3,7 @@
 - [[Home]]
 - [[Getting Started|Getting-Started]]
 - [[IL Rewriter|IL-Rewriter]]
+- [[Virtual Filesystem|Virtual-FileSystem]]
 - [[Analyzers|Analyzers]]
 - [[Architecture|Architecture]]
 

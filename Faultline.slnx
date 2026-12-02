@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Faultline.Samples.LeaderElection/Faultline.Samples.LeaderElection.csproj" />
+    <Project Path="samples/Faultline.Samples.WriteAheadLog/Faultline.Samples.WriteAheadLog.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Faultline.Analyzers/Faultline.Analyzers.csproj" />
     <Project Path="src/Faultline.Rewriter/Faultline.Rewriter.csproj" />

@@ -24,11 +24,12 @@ You don't know when a partition, clock skew, or crash will hit in production—y
 
 ## Solution Structure
 
-- `src/Faultline` — Core deterministic simulation runtime (`SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, and interception hooks).
-- `src/Faultline.Rewriter` — *(Milestone 2)* MSBuild-integrated IL rewriter (`AsmResolver`) to transparently redirect BCL time, randomness, scheduling, and networking calls in test builds.
-- `src/Faultline.Testing` — *(Milestone 4)* Test framework integration (`[SimTest]`, multi-seed exploration, failure replay).
-- `src/Faultline.Analyzers` — *(Milestone 4)* Roslyn analyzers that flag non-deterministic escapes (`new Thread`, `Parallel.*`, P/Invoke, etc.).
-- `tests/Faultline.Tests` — Unit and determinism verification tests.
+- `src/Faultline` — Core deterministic simulation runtime (`SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, `SimNetwork`, `SimFileSystem`, `SimTrace`, and interception hooks).
+- `src/Faultline.Rewriter` — MSBuild-integrated IL rewriter (`AsmResolver`) to transparently redirect BCL time, randomness, scheduling, and networking calls in test builds.
+- `src/Faultline.Testing` — Multi-seed simulation runner (`SimRunner`) and xUnit `[SimSeeds]` data attribute.
+- `src/Faultline.Analyzers` — Roslyn analyzers (`FL0001`–`FL0004`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`, `Thread.Sleep`, P/Invoke).
+- `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`).
+- `tests/Faultline.Tests` — Unit, determinism, IL-rewriting, network, filesystem, analyzer, and sample verification tests.
 
 ## Roadmap
 

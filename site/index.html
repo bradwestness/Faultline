@@ -91,10 +91,11 @@
           </article>
 
           <article class="card">
-            <h3>Multi-Host Clusters</h3>
+            <h3>Multi-Host Clusters &amp; Storage</h3>
             <p>
-              Spin up multiple virtual hosts in one process with per-host clock offsets, independent PRNG forks,
-              <code>AsyncLocal&lt;SimHost&gt;</code> affinity, and <code>Crash()</code> / <code>Restart()</code>.
+              Spin up multiple virtual hosts in one process with per-host clock offsets, in-memory
+              <code>SimNetwork</code> partitions, <code>SimFileSystem</code> fsync/torn-write crash recovery,
+              and <code>Crash()</code> / <code>Restart()</code>.
             </p>
           </article>
 

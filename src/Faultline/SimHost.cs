@@ -1,4 +1,5 @@
 using Faultline.Network;
+using Faultline.Storage;
 
 namespace Faultline;
 
@@ -24,6 +25,7 @@ public sealed class SimHost : IDisposable
         _entrypoint = entrypoint;
         Clock = new SimClock(engine, this, clockOffset);
         Random = engine.Random.Fork();
+        FileSystem = new SimFileSystem(engine, this);
     }
 
     public int HostId { get; }
@@ -33,6 +35,8 @@ public sealed class SimHost : IDisposable
     public SimClock Clock { get; }
 
     public SimRandom Random { get; }
+
+    public SimFileSystem FileSystem { get; }
 
     public bool IsRunning { get; private set; }
 
@@ -78,6 +82,7 @@ public sealed class SimHost : IDisposable
 
         IsRunning = false;
         _engine.RecordTrace(Name, "host", "crashed");
+        FileSystem.SimulateCrash();
         CloseNetworkResources(abortStreams: true);
         _shutdownCts.Cancel();
     }

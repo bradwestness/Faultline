@@ -1,0 +1,259 @@
+using System.Text;
+
+namespace Faultline.Storage;
+
+/// <summary>
+/// Configuration for simulated disk I/O latency and crash-fault behavior on a <see cref="SimFileSystem"/>.
+/// </summary>
+public sealed class SimDiskConfig
+{
+    public TimeSpan MinLatency { get; set; } = TimeSpan.FromMilliseconds(1);
+
+    public TimeSpan MaxLatency { get; set; } = TimeSpan.FromMilliseconds(5);
+
+    /// <summary>
+    /// Probability [0.0, 1.0] that an unflushed write results in a partial (torn) prefix persisting
+    /// on <see cref="SimHost.Crash"/> instead of rolling back cleanly to the last flushed state.
+    /// </summary>
+    public double TornWriteProbability { get; set; }
+}
+
+/// <summary>
+/// Per-host in-memory virtual filesystem with explicit fsync durability semantics.
+/// Flushed files survive <see cref="SimHost.Crash"/> and <see cref="SimHost.Restart"/>;
+/// unflushed writes are discarded (or partially torn when <see cref="SimDiskConfig.TornWriteProbability"/> &gt; 0).
+/// </summary>
+public sealed class SimFileSystem
+{
+    private sealed class VirtualFile
+    {
+        public byte[]? DurableBytes { get; set; }
+
+        public byte[]? BufferedBytes { get; set; }
+
+        public bool HasUnflushedChanges { get; set; }
+
+        public byte[]? VisibleBytes => HasUnflushedChanges ? BufferedBytes : DurableBytes;
+    }
+
+    private readonly SimEngine _engine;
+    private readonly SimHost _host;
+    private readonly Dictionary<string, VirtualFile> _files = new(StringComparer.Ordinal);
+
+    internal SimFileSystem(SimEngine engine, SimHost host)
+    {
+        _engine = engine;
+        _host = host;
+    }
+
+    public SimDiskConfig Config { get; } = new();
+
+    public bool Exists(string path)
+    {
+        var key = NormalizePath(path);
+        return _files.TryGetValue(key, out var file) && file.VisibleBytes is not null;
+    }
+
+    public IReadOnlyList<string> ListFiles(string? prefix = null)
+    {
+        var normalizedPrefix = string.IsNullOrEmpty(prefix) ? null : NormalizePath(prefix);
+        return _files
+            .Where(kvp => kvp.Value.VisibleBytes is not null &&
+                (normalizedPrefix is null || kvp.Key.StartsWith(normalizedPrefix, StringComparison.Ordinal)))
+            .Select(kvp => kvp.Key)
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public async Task WriteAllBytesAsync(
+        string path,
+        ReadOnlyMemory<byte> data,
+        bool flush = false,
+        CancellationToken cancellationToken = default)
+    {
+        var key = NormalizePath(path);
+        await DelayDiskAsync(cancellationToken);
+
+        var copy = data.ToArray();
+        if (!_files.TryGetValue(key, out var file))
+        {
+            file = new VirtualFile();
+            _files.Add(key, file);
+        }
+
+        if (flush)
+        {
+            file.DurableBytes = copy;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"write+fsync {key} ({copy.Length}B)");
+        }
+        else
+        {
+            file.BufferedBytes = copy;
+            file.HasUnflushedChanges = true;
+            _engine.RecordTrace(_host.Name, "fs", $"write {key} ({copy.Length}B, buffered)");
+        }
+    }
+
+    public async Task AppendAllBytesAsync(
+        string path,
+        ReadOnlyMemory<byte> data,
+        bool flush = false,
+        CancellationToken cancellationToken = default)
+    {
+        var key = NormalizePath(path);
+        await DelayDiskAsync(cancellationToken);
+
+        if (!_files.TryGetValue(key, out var file))
+        {
+            file = new VirtualFile();
+            _files.Add(key, file);
+        }
+
+        var existing = file.VisibleBytes ?? [];
+        var combined = new byte[existing.Length + data.Length];
+        existing.CopyTo(combined, 0);
+        data.Span.CopyTo(combined.AsSpan(existing.Length));
+
+        if (flush)
+        {
+            file.DurableBytes = combined;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"append+fsync {key} (+{data.Length}B)");
+        }
+        else
+        {
+            file.BufferedBytes = combined;
+            file.HasUnflushedChanges = true;
+            _engine.RecordTrace(_host.Name, "fs", $"append {key} (+{data.Length}B, buffered)");
+        }
+    }
+
+    public Task WriteAllTextAsync(
+        string path,
+        string content,
+        bool flush = false,
+        CancellationToken cancellationToken = default)
+        => WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(content), flush, cancellationToken);
+
+    public async Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var key = NormalizePath(path);
+        await DelayDiskAsync(cancellationToken);
+
+        if (!_files.TryGetValue(key, out var file) || file.VisibleBytes is not { } bytes)
+        {
+            throw new FileNotFoundException($"Simulated file '{key}' not found on host '{_host.Name}'.", key);
+        }
+
+        return bytes.ToArray();
+    }
+
+    public async Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        => Encoding.UTF8.GetString(await ReadAllBytesAsync(path, cancellationToken));
+
+    public async Task FlushAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var key = NormalizePath(path);
+        await DelayDiskAsync(cancellationToken);
+
+        if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
+        {
+            file.DurableBytes = file.BufferedBytes;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"fsync {key}");
+        }
+    }
+
+    public async Task FlushAllAsync(CancellationToken cancellationToken = default)
+    {
+        await DelayDiskAsync(cancellationToken);
+
+        foreach (var (key, file) in _files)
+        {
+            if (file.HasUnflushedChanges)
+            {
+                file.DurableBytes = file.BufferedBytes;
+                file.BufferedBytes = null;
+                file.HasUnflushedChanges = false;
+                _engine.RecordTrace(_host.Name, "fs", $"fsync {key}");
+            }
+        }
+    }
+
+    public async Task DeleteAsync(string path, bool flush = false, CancellationToken cancellationToken = default)
+    {
+        var key = NormalizePath(path);
+        await DelayDiskAsync(cancellationToken);
+
+        if (!_files.TryGetValue(key, out var file))
+        {
+            return;
+        }
+
+        if (flush)
+        {
+            file.DurableBytes = null;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"delete+fsync {key}");
+        }
+        else
+        {
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = true;
+            _engine.RecordTrace(_host.Name, "fs", $"delete {key} (buffered)");
+        }
+    }
+
+    /// <summary>
+    /// Simulates power-loss crash recovery on this host's disk: discards all unflushed writes,
+    /// or deterministically leaves a torn prefix when <see cref="SimDiskConfig.TornWriteProbability"/> triggers.
+    /// </summary>
+    internal void SimulateCrash()
+    {
+        foreach (var (key, file) in _files)
+        {
+            if (!file.HasUnflushedChanges)
+            {
+                continue;
+            }
+
+            if (file.BufferedBytes is { Length: > 1 } buffered &&
+                Config.TornWriteProbability > 0.0 &&
+                _host.Random.NextBool(Config.TornWriteProbability))
+            {
+                var durableLen = file.DurableBytes?.Length ?? 0;
+                var minCut = Math.Min(durableLen, buffered.Length - 1);
+                var cutPoint = _host.Random.NextInt(minCut + 1, buffered.Length);
+                file.DurableBytes = buffered[..cutPoint];
+                _engine.RecordTrace(_host.Name, "fs", $"torn-write {key} ({cutPoint}/{buffered.Length}B)");
+            }
+            else
+            {
+                _engine.RecordTrace(_host.Name, "fs", $"crash-drop unflushed {key}");
+            }
+
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+        }
+    }
+
+    private Task DelayDiskAsync(CancellationToken cancellationToken)
+    {
+        var delay = Config.MinLatency >= Config.MaxLatency
+            ? Config.MinLatency
+            : _host.Random.NextTimeSpan(Config.MinLatency, Config.MaxLatency);
+
+        return _engine.DelayAsync(delay, _host, cancellationToken);
+    }
+
+    private static string NormalizePath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return path.Replace('\\', '/').TrimStart('/');
+    }
+}
