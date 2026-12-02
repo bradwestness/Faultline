@@ -6,13 +6,14 @@
 
 <p align="center">
   <strong>Deterministic simulation testing (DST) for .NET</strong><br />
+  <em>&ldquo;They tell me the fault line runs right through here.&rdquo;</em><br />
   <a href="https://faultline.westness.cc">Website</a> &middot;
   <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a> &middot;
   <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a> &middot;
   <a href="https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
-Inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationDB's simulation engine, Faultline runs concurrent and distributed C# `async`/`await` systems inside a **single-threaded, seed-driven discrete-event simulator**—giving you virtual time, deterministic task interleaving, simulated networks, fault injection, and exact seed-based bug replay.
+You don't know when a partition, clock skew, or crash will hit in production—you just know it's gonna be. Inspired by Rust's [MadSim](https://github.com/madsim-rs/madsim) and FoundationDB's simulation engine, Faultline runs concurrent and distributed C# `async`/`await` systems inside a **single-threaded, seed-driven discrete-event simulator**—giving you virtual time, deterministic task interleaving, simulated networks, fault injection, and exact seed-based bug replay.
 
 ## Goals
 

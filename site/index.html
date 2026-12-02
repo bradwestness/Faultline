@@ -43,6 +43,7 @@
       <div class="container hero-inner">
         <img class="hero-logo" src="assets/logo.png" alt="Faultline Logo" width="112" height="112" />
         <h1>Deterministic simulation testing for .NET</h1>
+        <p class="epigraph">&ldquo;They tell me the fault line runs right through here.&rdquo;</p>
         <p class="subtitle">
           Inspired by Rust's <strong>MadSim</strong> and FoundationDB. Run unmodified C# <code>async</code>/<code>await</code>
           distributed systems inside a single-threaded, seed-driven discrete-event simulator with virtual time,
@@ -118,7 +119,11 @@
 
     <section class="section section-alt">
       <div class="container">
-        <h2>Example</h2>
+        <h2>Waitin&rsquo; for the Whole Thing to Shake</h2>
+        <p class="section-lead">
+          You don&rsquo;t know when a partition, clock skew, or crash will hit in production&mdash;you just know it&rsquo;s gonna be.
+          Trigger it on demand with a single seed, and replay it bit-for-bit.
+        </p>
         <pre class="code-block"><code><span class="tok-kw">using</span> Faultline;
 
 <span class="tok-kw">var</span> world = <span class="tok-kw">new</span> <span class="tok-ty">SimWorld</span>(<span class="tok-kw">new</span> <span class="tok-ty">SimWorldOptions</span> { Seed = <span class="tok-num">42</span> });
