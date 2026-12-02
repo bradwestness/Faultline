@@ -15,6 +15,8 @@ public static class SimTimeHooks
 
     public static DateTime GetNow() => GetUtcNow();
 
+    public static DateTime GetToday() => GetUtcNow().Date;
+
     public static DateTimeOffset GetDateTimeOffsetUtcNow()
         => SimContext.CurrentHost?.Clock.GetUtcNow()
         ?? SimContext.CurrentEngine?.Clock.GetUtcNow()
@@ -32,10 +34,30 @@ public static class SimTimeHooks
             ? (long)engine.Elapsed.TotalMilliseconds
             : Environment.TickCount64;
 
+    public static int GetTickCount() => unchecked((int)GetTickCount64());
+
     public static TimeProvider GetSystemTimeProvider()
         => (TimeProvider?)SimContext.CurrentHost?.Clock
         ?? (TimeProvider?)SimContext.CurrentEngine?.Clock
         ?? TimeProvider.System;
+
+    public static PeriodicTimer CreatePeriodicTimer(TimeSpan period)
+        => new(period, GetSystemTimeProvider());
+
+    public static CancellationTokenSource CreateCancellationTokenSource(int millisecondsDelay)
+        => CreateCancellationTokenSource(TimeSpan.FromMilliseconds(millisecondsDelay));
+
+    public static CancellationTokenSource CreateCancellationTokenSource(TimeSpan delay)
+    {
+        if (!SimContext.IsSimulating)
+        {
+            return new CancellationTokenSource(delay);
+        }
+
+        var cts = new CancellationTokenSource();
+        CancelAfter(cts, delay);
+        return cts;
+    }
 
     public static Task Delay(int millisecondsDelay)
         => Delay(TimeSpan.FromMilliseconds(millisecondsDelay), CancellationToken.None);

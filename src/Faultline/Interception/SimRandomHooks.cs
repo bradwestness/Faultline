@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace Faultline.Interception;
 
@@ -85,6 +85,29 @@ public static class SimRandomHooks
         }
 
         Random.Shared.NextBytes(buffer);
+    }
+
+    public static void FillCryptoBytes(Span<byte> data)
+    {
+        if (GetActiveRandom() is { } rng)
+        {
+            rng.NextBytes(data);
+            return;
+        }
+
+        RandomNumberGenerator.Fill(data);
+    }
+
+    public static byte[] GetCryptoBytes(int count)
+    {
+        if (GetActiveRandom() is { } rng)
+        {
+            var bytes = new byte[count];
+            rng.NextBytes(bytes);
+            return bytes;
+        }
+
+        return RandomNumberGenerator.GetBytes(count);
     }
 
     private static SimRandom? GetActiveRandom()

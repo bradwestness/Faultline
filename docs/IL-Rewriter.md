@@ -6,16 +6,20 @@
 
 | Original BCL API | Faultline Hook |
 |---|---|
-| `DateTime.UtcNow`, `DateTime.Now` | `SimTimeHooks.GetUtcNow()` / `GetNow()` |
+| `DateTime.UtcNow`, `DateTime.Now`, `DateTime.Today` | `SimTimeHooks.GetUtcNow()` / `GetNow()` / `GetToday()` |
 | `DateTimeOffset.UtcNow`, `DateTimeOffset.Now` | `SimTimeHooks.GetDateTimeOffsetUtcNow()` / `GetDateTimeOffsetNow()` |
-| `Stopwatch.GetTimestamp()`, `Environment.TickCount64` | `SimTimeHooks.GetTimestamp()` / `GetTickCount64()` |
+| `Stopwatch.GetTimestamp()`, `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.GetTimestamp()` / `GetTickCount64()` / `GetTickCount()` |
 | `TimeProvider.System` | `SimTimeHooks.GetSystemTimeProvider()` |
+| `new PeriodicTimer(TimeSpan)` | `SimTimeHooks.CreatePeriodicTimer(TimeSpan)` |
 | `Task.Delay(...)` (all overloads) | `SimTimeHooks.Delay(...)` |
+| `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
+| `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
+| `new HttpClient()`, `new SocketsHttpHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` |
 
 ## Idempotency & Pass-Through Safety
 

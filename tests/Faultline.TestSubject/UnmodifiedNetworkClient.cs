@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace Faultline.TestSubject;
 
 /// <summary>
@@ -26,5 +28,42 @@ public static class UnmodifiedNetworkClient
         {
             return true;
         }
+    }
+
+    public static async Task<bool> WaitUntilCtorCancelledAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            await Task.Delay(TimeSpan.FromHours(1), cts.Token);
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return true;
+        }
+    }
+
+    public static async Task<List<DateTime>> TickPeriodicTimerAsync(TimeSpan period, int tickCount)
+    {
+        var timestamps = new List<DateTime>(tickCount);
+        using var timer = new PeriodicTimer(period);
+        for (var i = 0; i < tickCount; i++)
+        {
+            if (await timer.WaitForNextTickAsync())
+            {
+                timestamps.Add(DateTime.UtcNow);
+            }
+        }
+
+        return timestamps;
+    }
+
+    public static (byte[] Filled, byte[] Generated, DateTime Today, int TickCount) SampleCryptoAndClock()
+    {
+        var filled = new byte[16];
+        RandomNumberGenerator.Fill(filled);
+        var generated = RandomNumberGenerator.GetBytes(16);
+        return (filled, generated, DateTime.Today, Environment.TickCount);
     }
 }

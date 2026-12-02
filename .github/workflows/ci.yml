@@ -36,8 +36,39 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore
 
-      - name: Test
-        run: dotnet test --configuration Release --no-build --verbosity normal
+      - name: Test & Enforce Coverage Floor
+        shell: bash
+        run: |
+          dotnet test --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults/coverage --verbosity normal
+          python3 - << 'EOF'
+          import glob, sys, xml.etree.ElementTree as ET
+
+          thresholds = {
+              "Faultline": 75.0,
+              "Faultline.Rewriter": 75.0,
+              "Faultline.Testing": 80.0,
+              "Faultline.Analyzers": 90.0,
+          }
+          best = {}
+          for f in glob.glob("./TestResults/coverage/**/coverage.cobertura.xml", recursive=True):
+              root = ET.parse(f).getroot()
+              for pkg in root.findall(".//package"):
+                  name = pkg.get("name")
+                  lr = float(pkg.get("line-rate", 0)) * 100.0
+                  if name in thresholds and (name not in best or lr > best[name]):
+                      best[name] = lr
+
+          failed = False
+          for pkg, floor in thresholds.items():
+              actual = best.get(pkg, 0.0)
+              status = "PASS" if actual >= floor else "FAIL"
+              print(f"[{status}] {pkg}: {actual:.1f}% lines (floor: {floor:.1f}%)")
+              if actual < floor:
+                  failed = True
+
+          if failed:
+              sys.exit(1)
+          EOF
 
       - name: Pack
         run: |

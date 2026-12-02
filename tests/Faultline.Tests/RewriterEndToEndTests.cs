@@ -4,6 +4,8 @@ using Faultline;
 using Faultline.Interception;
 using Faultline.Rewriter;
 using Faultline.TestSubject;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Faultline.Tests;
 
@@ -131,5 +133,127 @@ public sealed class RewriterEndToEndTests
         Assert.True((DateTime.UtcNow - snapshot.UtcNow).Duration() < TimeSpan.FromSeconds(5));
         Assert.NotEqual(Guid.Empty, snapshot.IdV4);
         Assert.NotEqual(Guid.Empty, snapshot.IdV7);
+    }
+
+    [Fact]
+    public void UnmodifiedPeriodicTimer_AndCtsConstructor_RunInVirtualTime()
+    {
+        var sw = Stopwatch.StartNew();
+        var world = new SimWorld(new SimWorldOptions
+        {
+            Seed = 314,
+            StartTime = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero),
+        });
+
+        List<DateTime>? ticks = null;
+        var cancelled = false;
+
+        world.Run(async _ =>
+        {
+            ticks = await UnmodifiedNetworkClient.TickPeriodicTimerAsync(TimeSpan.FromSeconds(10), tickCount: 3);
+            cancelled = await UnmodifiedNetworkClient.WaitUntilCtorCancelledAsync(TimeSpan.FromMinutes(2));
+        });
+
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected instant virtual time, took {sw.Elapsed}");
+        Assert.True(cancelled);
+        Assert.NotNull(ticks);
+        Assert.Equal(
+            [
+                new DateTime(2026, 7, 1, 0, 0, 10, DateTimeKind.Utc),
+                new DateTime(2026, 7, 1, 0, 0, 20, DateTimeKind.Utc),
+                new DateTime(2026, 7, 1, 0, 0, 30, DateTimeKind.Utc),
+            ],
+            ticks);
+        Assert.Equal(TimeSpan.FromSeconds(150), world.Elapsed);
+    }
+
+    [Fact]
+    public void UnmodifiedRandomNumberGenerator_AndDateTimeToday_AreDeterministic()
+    {
+        static (string FilledHex, string GenHex, DateTime Today, int TickCount) Sample(ulong seed)
+        {
+            var world = new SimWorld(new SimWorldOptions
+            {
+                Seed = seed,
+                StartTime = new DateTimeOffset(2026, 8, 15, 14, 30, 0, TimeSpan.Zero),
+            });
+
+            return world.Run(async sim =>
+            {
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(250));
+                var (filled, gen, today, ticks) = UnmodifiedNetworkClient.SampleCryptoAndClock();
+                return (Convert.ToHexString(filled), Convert.ToHexString(gen), today, ticks);
+            });
+        }
+
+        var first = Sample(777);
+        var replay = Sample(777);
+        var other = Sample(778);
+
+        Assert.Equal(first, replay);
+        Assert.Equal(new DateTime(2026, 8, 15, 0, 0, 0, DateTimeKind.Utc), first.Today);
+        Assert.Equal(250, first.TickCount);
+        Assert.NotEqual(first.FilledHex, other.FilledHex);
+        Assert.NotEqual(first.GenHex, other.GenHex);
+    }
+
+    [Fact]
+    public void AssemblyRewriter_RewriteDirectory_InstrumentsFreshAssemblyAndSkipsSecondPass()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-rewriter-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string source = """
+                using System;
+                using System.Threading;
+                using System.Threading.Tasks;
+                public static class SampleTarget
+                {
+                    public static async Task<Guid> RunAsync()
+                    {
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        cts.CancelAfter(1000);
+                        await Task.Delay(10, cts.Token);
+                        _ = new Random().Next();
+                        _ = Random.Shared.Next();
+                        return await Task.Run(() => Guid.NewGuid());
+                    }
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "SampleTarget",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var targetDll = Path.Combine(tempDir, "SampleTarget.dll");
+            var emitResult = compilation.Emit(targetDll);
+            Assert.True(emitResult.Success);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+
+            var firstPass = rewriter.RewriteDirectory(tempDir, faultlinePath);
+            Assert.Single(firstPass);
+            Assert.False(firstPass[0].Skipped);
+            Assert.True(firstPass[0].RewrittenCallCount >= 6);
+
+            var secondPass = rewriter.RewriteDirectory(tempDir, faultlinePath, includeAssemblies: ["SampleTarget"]);
+            Assert.Single(secondPass);
+            Assert.True(secondPass[0].Skipped);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
     }
 }

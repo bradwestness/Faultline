@@ -19,11 +19,14 @@ public static class DefaultRewriteRules
         // Time
         Call("System.DateTime", "get_UtcNow", [], "Faultline.Interception.SimTimeHooks", "GetUtcNow"),
         Call("System.DateTime", "get_Now", [], "Faultline.Interception.SimTimeHooks", "GetNow"),
+        Call("System.DateTime", "get_Today", [], "Faultline.Interception.SimTimeHooks", "GetToday"),
         Call("System.DateTimeOffset", "get_UtcNow", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetUtcNow"),
         Call("System.DateTimeOffset", "get_Now", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetNow"),
         Call("System.Diagnostics.Stopwatch", "GetTimestamp", [], "Faultline.Interception.SimTimeHooks", "GetTimestamp"),
         Call("System.Environment", "get_TickCount64", [], "Faultline.Interception.SimTimeHooks", "GetTickCount64"),
+        Call("System.Environment", "get_TickCount", [], "Faultline.Interception.SimTimeHooks", "GetTickCount"),
         Call("System.TimeProvider", "get_System", [], "Faultline.Interception.SimTimeHooks", "GetSystemTimeProvider"),
+        Ctor("System.Threading.PeriodicTimer", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CreatePeriodicTimer"),
 
         // Timers / Task.Delay
         Call("System.Threading.Tasks.Task", "Delay", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "Delay"),
@@ -37,6 +40,8 @@ public static class DefaultRewriteRules
         Call("System.Guid", "NewGuid", [], "Faultline.Interception.SimRandomHooks", "NewGuid"),
         Call("System.Guid", "CreateVersion7", [], "Faultline.Interception.SimRandomHooks", "CreateVersion7"),
         Call("System.Guid", "CreateVersion7", ["System.DateTimeOffset"], "Faultline.Interception.SimRandomHooks", "CreateVersion7"),
+        Call("System.Security.Cryptography.RandomNumberGenerator", "Fill", ["System.Span`1<System.Byte>"], "Faultline.Interception.SimRandomHooks", "FillCryptoBytes"),
+        Call("System.Security.Cryptography.RandomNumberGenerator", "GetBytes", ["System.Int32"], "Faultline.Interception.SimRandomHooks", "GetCryptoBytes"),
 
         // Task scheduling & ThreadPool
         Call("System.Threading.Tasks.Task", "Run", ["System.Action"], "Faultline.Interception.SimSchedulerHooks", "Run"),
@@ -51,6 +56,8 @@ public static class DefaultRewriteRules
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
 
         // Cancellation timers
+        Ctor("System.Threading.CancellationTokenSource", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
+        Ctor("System.Threading.CancellationTokenSource", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
 
