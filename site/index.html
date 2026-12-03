@@ -92,19 +92,20 @@
           </article>
 
           <article class="card">
-            <h3>Multi-Host Clusters &amp; Storage</h3>
+            <h3>Multi-Host Clusters, HTTP/2 &amp; Storage</h3>
             <p>
-              Spin up multiple virtual hosts in one process with per-host clock offsets, in-memory
-              <code>SimNetwork</code> partitions, <code>SimFileSystem</code> fsync/torn-write crash recovery,
-              and <code>Crash()</code> / <code>Restart()</code>.
+              Spin up virtual clusters in one process with per-host clock drift, <code>SimNetwork</code>
+              (TCP, UDP multicast, HTTP/1.1 &amp; bidirectional HTTP/2 / gRPC streaming), composable
+              <code>SimChaosProfiles</code>, and <code>SimFileSystem</code> fsync/disk-full/torn-write crash recovery.
             </p>
           </article>
 
           <article class="card">
-            <h3>Deadlock &amp; Livelock Detection</h3>
+            <h3>Liveness, Sweeps &amp; Shrinking</h3>
             <p>
-              When no ready continuations or pending timers remain while a scenario is incomplete,
-              <code>SimDeadlockException</code> fires immediately with the exact seed and virtual timestamp.
+              Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
+              (<code>SweepCancellation</code> / <code>SweepException</code>), and lock-free races
+              (<code>Sim.Yield()</code>), then auto-minimize failing fault schedules via <code>ShrinkFaultSchedule</code>.
             </p>
           </article>
 

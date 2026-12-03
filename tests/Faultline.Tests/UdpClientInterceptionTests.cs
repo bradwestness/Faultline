@@ -186,5 +186,14 @@ public sealed class UdpClientInterceptionTests
         SimUdpHooks.SetMulticastLoopback(client, true);
         Assert.True(SimUdpHooks.GetMulticastLoopback(client));
         SimUdpHooks.Close(client);
+
+        using var c2 = SimUdpHooks.CreateUdpClient();
+        using var c3 = SimUdpHooks.CreateUdpClient(AddressFamily.InterNetwork);
+        using var c4 = SimUdpHooks.CreateUdpClient(0, AddressFamily.InterNetwork);
+        using var c5 = SimUdpHooks.CreateUdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        SimUdpHooks.Dispose(c2);
+        SimUdpHooks.Dispose(c3);
+        SimUdpHooks.Dispose(c4);
+        SimUdpHooks.Dispose(c5);
     }
 }

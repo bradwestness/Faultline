@@ -84,4 +84,64 @@ public sealed class SamplesTests
             }
         });
     }
+
+    [Fact]
+    public void LeaderElection_UnderChaosProfiles_MaintainsBoundedLivenessAcross100Seeds()
+    {
+        string[] names = ["node-a", "node-b", "node-c"];
+        var chaos = SimFaultSchedule.Combine(
+            SimChaosProfiles.AsymmetricSplitBrain(["node-a"], ["node-b", "node-c"], TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
+            SimChaosProfiles.ClockSkewStorm(names, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)));
+
+        SimRunner.ExploreWithSchedule(
+            seedCount: 100,
+            chaos,
+            scenario: async (sim, faults) =>
+            {
+                var nodes = names.ToDictionary(
+                    n => n,
+                    n => new ElectionNode(n, names.Where(p => p != n).ToArray()));
+
+                var hosts = names.ToDictionary(
+                    n => n,
+                    n => sim.AddHost(n, h => nodes[n].RunAsync(h)));
+
+                await sim.AssertProgressAsync(
+                    () => nodes.Values.Count(n => n.Role == ElectionRole.Leader) == 1,
+                    TimeSpan.FromSeconds(3),
+                    "initial leader elected");
+
+                await faults.ExecuteAsync(sim);
+
+                await sim.AssertProgressAsync(
+                    () => nodes.Values.Count(n => n.Role == ElectionRole.Leader) == 1,
+                    TimeSpan.FromSeconds(4),
+                    "single leader recovered after chaos");
+
+                foreach (var h in hosts.Values)
+                {
+                    h.Crash();
+                }
+            },
+            startSeed: 1000);
+    }
+
+    [Fact]
+    public void WriteAheadLog_SurvivesExceptionSweepAcrossEveryAwait()
+    {
+        var result = SimRunner.SweepException(
+            scenario: async sim =>
+            {
+                var host = sim.AddHost("wal-host");
+                var store = new WalStore(host.FileSystem);
+                await store.PutAsync("k1", "v1", flush: true);
+                await store.PutAsync("k2", "v2", flush: true);
+                await store.RecoverAsync();
+            },
+            exceptionFactory: () => new IOException("injected disk error"),
+            verifyCleanup: async sim => await sim.WaitForQuiescenceAsync(),
+            seed: 42);
+
+        Assert.True(result.TestedPoints >= 3);
+    }
 }

@@ -415,6 +415,144 @@ public sealed class SimHttp2Tests
         });
     }
 
+    [Fact]
+    public void Http2CancellationAndServerCrash_SendRstStreamAndReconnectCleanly()
+    {
+        var world = new SimWorld(seed: 910);
+
+        world.Run(async sim =>
+        {
+            var server = sim.AddHost("srv", async host =>
+            {
+                using var listener = host.Listen(6002);
+                while (!host.ShutdownToken.IsCancellationRequested)
+                {
+                    using var stream = await listener.AcceptAsync(host.ShutdownToken);
+                    var preface = new byte[SimHttp2FrameCodec.ConnectionPreface.Length];
+                    await ReadExactAsync(stream, preface);
+                    await SimHttp2FrameCodec.WriteFrameAsync(stream, SimHttp2FrameCodec.CreateSettingsFrame());
+
+                    while (!host.ShutdownToken.IsCancellationRequested)
+                    {
+                        var frameOpt = await SimHttp2FrameCodec.ReadFrameAsync(stream, host.ShutdownToken);
+                        if (frameOpt is not { } frame)
+                        {
+                            break;
+                        }
+
+                        if (frame.Type == SimHttp2FrameType.Headers)
+                        {
+                            var hpack = new SimHpackCodec();
+                            var headers = hpack.DecodeHeaders(SimHttp2FrameCodec.UnwrapHeaderBlockFragment(frame));
+                            var path = headers.First(h => h.Key == ":path").Value;
+                            if (path == "/ok")
+                            {
+                                var respHeaders = SimHpackCodec.EncodeHeaders([new(":status", "200")]);
+                                await SimHttp2FrameCodec.WriteFrameAsync(
+                                    stream,
+                                    new SimHttp2Frame(SimHttp2FrameType.Headers, SimHttp2FrameOptions.EndHeaders, frame.StreamId, [.. respHeaders]));
+                                await SimHttp2FrameCodec.WriteFrameAsync(
+                                    stream,
+                                    new SimHttp2Frame(SimHttp2FrameType.Data, SimHttp2FrameOptions.EndStreamOrAck, frame.StreamId, [.. "reconnected"u8]));
+                            }
+                            else if (path == "/hang-body")
+                            {
+                                var respHeaders = SimHpackCodec.EncodeHeaders([new(":status", "200")]);
+                                await SimHttp2FrameCodec.WriteFrameAsync(
+                                    stream,
+                                    new SimHttp2Frame(SimHttp2FrameType.Headers, SimHttp2FrameOptions.EndHeaders, frame.StreamId, [.. respHeaders]));
+                            }
+                        }
+                    }
+                }
+            });
+
+            var client = sim.AddHost("cli");
+            await sim.WaitForQuiescenceAsync();
+
+            await client.RunTaskAsync(async () =>
+            {
+                using var handler = new SimHttpMessageHandler(sim, client);
+                using var http = new HttpClient(handler);
+
+                // 1. Client cancels request before response headers arrive -> OperationCanceledException + RST_STREAM.
+                using var cancelCts = new CancellationTokenSource();
+                var hangReq = new HttpRequestMessage(HttpMethod.Get, "http://srv:6002/hang")
+                {
+                    Version = HttpVersion.Version20,
+                };
+                var hangTask = http.SendAsync(hangReq, cancelCts.Token);
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(20));
+                cancelCts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hangTask);
+
+                // 2. Server crashes mid-stream while client is reading response body -> HttpRequestException.
+                using var bodyReq = new HttpRequestMessage(HttpMethod.Get, "http://srv:6002/hang-body")
+                {
+                    Version = HttpVersion.Version20,
+                };
+                using var bodyResp = await http.SendAsync(bodyReq, HttpCompletionOption.ResponseHeadersRead);
+                await using var bodyStream = await bodyResp.Content.ReadAsStreamAsync();
+                var readTask = bodyStream.ReadAsync(new byte[16]).AsTask();
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(10));
+                server.Crash();
+                await Assert.ThrowsAsync<HttpRequestException>(() => readTask);
+
+                // 3. Server restarts -> handler automatically opens a new HTTP/2 connection and succeeds!
+                server.Restart();
+                await sim.WaitForQuiescenceAsync();
+
+                using var okReq = new HttpRequestMessage(HttpMethod.Get, "http://srv:6002/ok")
+                {
+                    Version = HttpVersion.Version20,
+                };
+                using var okResp = await http.SendAsync(okReq);
+                Assert.Equal("reconnected", await okResp.Content.ReadAsStringAsync());
+            });
+        });
+    }
+
+    [Fact]
+    public async Task Http2Codecs_ValidateMalformedInputsAndEdgeCases()
+    {
+        // Truncated frame header & payload.
+        using var shortHeader = new MemoryStream([0, 0, 1, 0]);
+        await Assert.ThrowsAsync<EndOfStreamException>(() => SimHttp2FrameCodec.ReadFrameAsync(shortHeader).AsTask());
+
+        using var shortPayload = new MemoryStream([0, 0, 5, 0, 0, 0, 0, 0, 1, 0xAA]);
+        await Assert.ThrowsAsync<EndOfStreamException>(() => SimHttp2FrameCodec.ReadFrameAsync(shortPayload).AsTask());
+
+        // Invalid padding on DATA and HEADERS.
+        var emptyPaddedData = new SimHttp2Frame(SimHttp2FrameType.Data, SimHttp2FrameOptions.Padded, 1, []);
+        Assert.Throws<InvalidDataException>(() => SimHttp2FrameCodec.UnwrapDataPayload(emptyPaddedData));
+
+        var badPaddedData = new SimHttp2Frame(SimHttp2FrameType.Data, SimHttp2FrameOptions.Padded, 1, [5, 1, 2]);
+        Assert.Throws<InvalidDataException>(() => SimHttp2FrameCodec.UnwrapDataPayload(badPaddedData));
+
+        var emptyPaddedHeaders = new SimHttp2Frame(SimHttp2FrameType.Headers, SimHttp2FrameOptions.Padded, 1, []);
+        Assert.Throws<InvalidDataException>(() => SimHttp2FrameCodec.UnwrapHeaderBlockFragment(emptyPaddedHeaders));
+
+        var badPriorityHeaders = new SimHttp2Frame(SimHttp2FrameType.Headers, SimHttp2FrameOptions.Priority, 1, [1, 2]);
+        Assert.Throws<InvalidDataException>(() => SimHttp2FrameCodec.UnwrapHeaderBlockFragment(badPriorityHeaders));
+
+        // HPACK error paths & literal never-indexed (0x10).
+        var hpack = new SimHpackCodec();
+        Assert.Throws<InvalidDataException>(() => hpack.DecodeHeaders([0x80])); // index 0
+        Assert.Throws<InvalidDataException>(() => hpack.DecodeHeaders([0xFF, 0x7F])); // out-of-range index
+        Assert.Throws<InvalidDataException>(() => hpack.DecodeHeaders([0xFF])); // truncated multi-byte int
+        Assert.Throws<InvalidDataException>(() => hpack.DecodeHeaders([0x00, 0x05, (byte)'a'])); // truncated string
+
+        // Literal never-indexed with indexed name (0x10 | 0x01 = :authority).
+        var neverIndexed = hpack.DecodeHeaders([0x11, 0x03, (byte)'a', (byte)'p', (byte)'i']);
+        Assert.Equal(":authority", neverIndexed[0].Key);
+        Assert.Equal("api", neverIndexed[0].Value);
+
+        // Huffman round-trip on SimHpackCodec.
+        var raw = "application/grpc+proto; charset=utf-8"u8.ToArray();
+        var encoded = SimHpackCodec.EncodeHuffman(raw);
+        Assert.Equal(raw, SimHpackCodec.DecodeHuffman(encoded));
+    }
+
     private static byte[] EncodeGrpcMessage(string text)
     {
         var body = Encoding.UTF8.GetBytes(text);
