@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
 ### Added
 - **HTTP/2 & gRPC-dotnet Streaming over `SimNetwork`:** Added zero-dependency RFC 9113 HTTP/2 framing (`SimHttp2FrameCodec`, `SimHttp2Frame`), RFC 7541 HPACK encoding/decoding with dynamic table & Huffman support (`SimHpackCodec`), and single-threaded multiplexed bidirectional HTTP/2 (h2c) streaming in `SimHttpMessageHandler` (with connection coalescing, streaming request/response bodies, `WINDOW_UPDATE`, `PING`/`SETTINGS` ACKs, `CONTINUATION`, `RST_STREAM`, `GOAWAY`, and response `TrailingHeaders` for `grpc-status`).
 - **Deterministic `UdpClient` & Multicast Virtualization:** Added multicast group membership (`JoinMulticastGroup`, `DropMulticastGroup`, `MulticastLoopback`) and ephemeral UDP port binding to `SimUdpSocket` / `SimNetwork`, `SimUdpHooks`, and `Faultline.Rewriter` rules intercepting `System.Net.Sockets.UdpClient` (unicast, connected, and multicast gossip/discovery) without opening OS sockets.
@@ -64,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/bradwestness/Faultline/compare/v0.3.2...v1.0.0
+[0.3.2]: https://github.com/bradwestness/Faultline/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/bradwestness/Faultline/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/bradwestness/Faultline/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bradwestness/Faultline/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bradwestness/Faultline/releases/tag/v0.1.0

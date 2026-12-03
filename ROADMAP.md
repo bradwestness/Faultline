@@ -4,4 +4,4 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Now
 
-- **NuGet `v1.0.0` GA release** — Stable public API freeze across all packages (`Faultline`, `Faultline.AspNetCore`, `Faultline.Rewriter`, `Faultline.Testing`, `Faultline.Analyzers`, `Faultline.Tool`).
+- **Post-`1.0.0` stability & ecosystem feedback** — Track and address real-world adoption findings, additional BCL interception requests, and performance optimizations without breaking the `1.x` public API.
