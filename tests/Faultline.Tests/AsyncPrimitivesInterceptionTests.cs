@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using Faultline.Interception;
 using Faultline.Testing;
 using Faultline.TestSubject;
@@ -424,6 +425,74 @@ public sealed class AsyncPrimitivesInterceptionTests
     }
 
     [Fact]
+    public void UnmodifiedChannelReadAllConfigureAwaitFalse_StaysOnSimulationThread()
+    {
+        var simThreadId = Environment.CurrentManagedThreadId;
+        var world = new SimWorld(seed: 112);
+
+        var (items, threads) = world.Run(async sim =>
+        {
+            var channel = Channel.CreateUnbounded<int>();
+            var readerTask = UnmodifiedPrimitives.ReadChannelAllConfigureAwaitFalseAsync(channel.Reader, CancellationToken.None);
+
+            sim.AddHost("producer", async host =>
+            {
+                for (var i = 1; i <= 5; i++)
+                {
+                    await host.DelayAsync(TimeSpan.FromMilliseconds(10));
+                    Assert.True(channel.Writer.TryWrite(i));
+                }
+
+                await host.DelayAsync(TimeSpan.FromMilliseconds(10));
+                channel.Writer.Complete();
+            });
+
+            return await readerTask;
+        });
+
+        Assert.Equal([1, 2, 3, 4, 5], items);
+        Assert.All(threads, tid => Assert.Equal(simThreadId, tid));
+    }
+
+    [Fact]
+    public void UnmodifiedWhenEachAsyncDisposableContinueWithAndThreadPool_StayOnSimulationThread()
+    {
+        var simThreadId = Environment.CurrentManagedThreadId;
+        var world = new SimWorld(seed: 113);
+
+        world.Run(async sim =>
+        {
+            async Task<int> DelayResultAsync(int ms)
+            {
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(ms));
+                return ms;
+            }
+
+            var t1 = DelayResultAsync(30);
+            var t2 = DelayResultAsync(10);
+            var t3 = DelayResultAsync(20);
+
+            var (results, whenEachThreads) = await UnmodifiedPrimitives.RunWhenEachConfigureAwaitFalseAsync(t1, t2, t3);
+            Assert.Equal([10, 20, 30], results);
+            Assert.All(whenEachThreads, tid => Assert.Equal(simThreadId, tid));
+
+            var disposed = false;
+            var disposable = new CallbackAsyncDisposable(async () =>
+            {
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(5));
+                disposed = true;
+            });
+            var postDisposeThread = await UnmodifiedPrimitives.RunAsyncDisposableConfigureAwaitFalseAsync(disposable);
+            Assert.True(disposed);
+            Assert.Equal(simThreadId, postDisposeThread);
+
+            var (val, tpThreads) = await UnmodifiedPrimitives.RunContinueWithAndThreadPoolAsync();
+            Assert.Equal(43, val);
+            Assert.All(tpThreads, tid => Assert.Equal(simThreadId, tid));
+        });
+    }
+
+    [Fact]
     public void NewInterceptions_ReplayBitForBitDeterministically()
     {
         var cachedSystemTime = TimeProvider.System;
@@ -583,5 +652,88 @@ public sealed class AsyncPrimitivesInterceptionTests
         await SimSchedulerHooks.ConfigureAwait(in vt, false);
         var gvt = ValueTask.FromResult(11);
         Assert.Equal(11, await SimSchedulerHooks.ConfigureAwait(in gvt, false));
+
+        // Channel, WhenEach, ContinueWith, ThreadPool, StartNew pass-through outside simulation.
+        var ch = Channel.CreateUnbounded<int>();
+        ch.Writer.TryWrite(1);
+        ch.Writer.Complete();
+        var chItems = new List<int>();
+        await foreach (var x in SimChannelHooks.ReadAllAsync(ch.Reader, CancellationToken.None).ConfigureAwait(false))
+        {
+            chItems.Add(x);
+        }
+
+        Assert.Equal([1], chItems);
+        var whenEachCount = 0;
+        await foreach (var _ in SimChannelHooks.WhenEach((IEnumerable<Task>)[Task.CompletedTask]))
+        {
+            whenEachCount++;
+        }
+
+        Assert.Equal(1, whenEachCount);
+        await foreach (var t in SimChannelHooks.WhenEach((IEnumerable<Task<int>>)[Task.FromResult(5)]))
+        {
+            Assert.Equal(5, await t);
+        }
+
+        var done = new TaskCompletionSource();
+        Assert.True(SimSchedulerHooks.QueueUserWorkItem(static d => d.TrySetResult(), done, preferLocal: false));
+        await done.Task;
+
+        var done2 = new TaskCompletionSource();
+        Assert.True(SimSchedulerHooks.UnsafeQueueUserWorkItem(static d => d.TrySetResult(), done2, preferLocal: false));
+        await done2.Task;
+
+        var done3 = new TaskCompletionSource();
+        Assert.True(SimSchedulerHooks.UnsafeQueueUserWorkItem(static s => ((TaskCompletionSource)s!).TrySetResult(), done3));
+        await done3.Task;
+
+        var done4 = new TaskCompletionSource();
+        Assert.True(SimSchedulerHooks.UnsafeQueueUserWorkItem(new WorkItemStub(done4), preferLocal: false));
+        await done4.Task;
+
+        await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => { });
+        await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => { }, CancellationToken.None);
+        await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => { }, TaskContinuationOptions.None);
+        await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => { }, TaskScheduler.Default);
+        await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        Assert.Equal(1, await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => 1));
+        Assert.Equal(2, await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => 2, CancellationToken.None));
+        Assert.Equal(3, await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => 3, TaskContinuationOptions.None));
+        Assert.Equal(4, await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => 4, TaskScheduler.Default));
+        Assert.Equal(5, await SimContinuationHooks.ContinueWith(Task.CompletedTask, static _ => 5, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default));
+        await SimContinuationHooks.ContinueWith(Task.FromResult(1), static _ => { });
+        await SimContinuationHooks.ContinueWith(Task.FromResult(1), static _ => { }, CancellationToken.None);
+        await SimContinuationHooks.ContinueWith(Task.FromResult(1), static _ => { }, TaskContinuationOptions.None);
+        await SimContinuationHooks.ContinueWith(Task.FromResult(1), static _ => { }, TaskScheduler.Default);
+        await SimContinuationHooks.ContinueWith(Task.FromResult(1), static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        Assert.Equal(10, await SimContinuationHooks.ContinueWith(Task.FromResult(5), static t => t.Result * 2));
+        Assert.Equal(10, await SimContinuationHooks.ContinueWith(Task.FromResult(5), static t => t.Result * 2, CancellationToken.None));
+        Assert.Equal(10, await SimContinuationHooks.ContinueWith(Task.FromResult(5), static t => t.Result * 2, TaskContinuationOptions.None));
+        Assert.Equal(10, await SimContinuationHooks.ContinueWith(Task.FromResult(5), static t => t.Result * 2, TaskScheduler.Default));
+        Assert.Equal(10, await SimContinuationHooks.ContinueWith(Task.FromResult(5), static t => t.Result * 2, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default));
+
+        await SimSchedulerHooks.StartNew(Task.Factory, static () => { }, TaskCreationOptions.None);
+        await SimSchedulerHooks.StartNew(Task.Factory, static () => { }, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
+        await SimSchedulerHooks.StartNew(Task.Factory, static _ => { }, null);
+        await SimSchedulerHooks.StartNew(Task.Factory, static _ => { }, null, CancellationToken.None);
+        await SimSchedulerHooks.StartNew(Task.Factory, static _ => { }, null, TaskCreationOptions.None);
+        await SimSchedulerHooks.StartNew(Task.Factory, static _ => { }, null, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
+        Assert.Equal(1, await SimSchedulerHooks.StartNew(Task.Factory, static () => 1, TaskCreationOptions.None));
+        Assert.Equal(2, await SimSchedulerHooks.StartNew(Task.Factory, static () => 2, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default));
+        Assert.Equal(3, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 3, null));
+        Assert.Equal(4, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 4, null, CancellationToken.None));
+        Assert.Equal(5, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 5, null, TaskCreationOptions.None));
+        Assert.Equal(6, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 6, null, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default));
+    }
+
+    private sealed class CallbackAsyncDisposable(Func<Task> onDispose) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await onDispose();
+    }
+
+    private sealed class WorkItemStub(TaskCompletionSource tcs) : IThreadPoolWorkItem
+    {
+        public void Execute() => tcs.TrySetResult();
     }
 }

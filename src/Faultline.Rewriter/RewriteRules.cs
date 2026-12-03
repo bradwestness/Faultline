@@ -14,7 +14,8 @@ public sealed record RewriteRule(
     string TargetMethod,
     bool IsGenericDeclaringType = false,
     bool IsValueTypeReceiver = false,
-    bool CallvirtOnly = false);
+    bool CallvirtOnly = false,
+    int DeclaringGenericParameterCount = 0);
 
 public static class DefaultRewriteRules
 {
@@ -87,10 +88,46 @@ public static class DefaultRewriteRules
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+        GenericCall("System.Threading.ThreadPool", "QueueUserWorkItem", 1, ["System.Action`1<!!0>", "!!0", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
+        Call("System.Threading.ThreadPool", "UnsafeQueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "UnsafeQueueUserWorkItem"),
+        GenericCall("System.Threading.ThreadPool", "UnsafeQueueUserWorkItem", 1, ["System.Action`1<!!0>", "!!0", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "UnsafeQueueUserWorkItem"),
+        Call("System.Threading.ThreadPool", "UnsafeQueueUserWorkItem", ["System.Threading.IThreadPoolWorkItem", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "UnsafeQueueUserWorkItem"),
         InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
         InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCreationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action`1<System.Object>", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action`1<System.Object>", "System.Object", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action`1<System.Object>", "System.Object", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", ["System.Action`1<System.Object>", "System.Object", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCreationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
         GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
         GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`1<!!0>", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCreationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`2<System.Object,!!0>", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`2<System.Object,!!0>", "System.Object", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`2<System.Object,!!0>", "System.Object", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        GenericInstanceCall("System.Threading.Tasks.TaskFactory", "StartNew", 1, ["System.Func`2<System.Object,!!0>", "System.Object", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCreationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimSchedulerHooks", "StartNew"),
+        InstanceCall("System.Threading.Tasks.Task", "ContinueWith", ["System.Action`1<System.Threading.Tasks.Task>"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        InstanceCall("System.Threading.Tasks.Task", "ContinueWith", ["System.Action`1<System.Threading.Tasks.Task>", "System.Threading.CancellationToken"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        InstanceCall("System.Threading.Tasks.Task", "ContinueWith", ["System.Action`1<System.Threading.Tasks.Task>", "System.Threading.Tasks.TaskContinuationOptions"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        InstanceCall("System.Threading.Tasks.Task", "ContinueWith", ["System.Action`1<System.Threading.Tasks.Task>", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        InstanceCall("System.Threading.Tasks.Task", "ContinueWith", ["System.Action`1<System.Threading.Tasks.Task>", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskContinuationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericInstanceCall("System.Threading.Tasks.Task", "ContinueWith", 1, ["System.Func`2<System.Threading.Tasks.Task,!!0>"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericInstanceCall("System.Threading.Tasks.Task", "ContinueWith", 1, ["System.Func`2<System.Threading.Tasks.Task,!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericInstanceCall("System.Threading.Tasks.Task", "ContinueWith", 1, ["System.Func`2<System.Threading.Tasks.Task,!!0>", "System.Threading.Tasks.TaskContinuationOptions"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericInstanceCall("System.Threading.Tasks.Task", "ContinueWith", 1, ["System.Func`2<System.Threading.Tasks.Task,!!0>", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericInstanceCall("System.Threading.Tasks.Task", "ContinueWith", 1, ["System.Func`2<System.Threading.Tasks.Task,!!0>", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskContinuationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, ["System.Action`1<System.Threading.Tasks.Task`1<!0>>"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, ["System.Action`1<System.Threading.Tasks.Task`1<!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, ["System.Action`1<System.Threading.Tasks.Task`1<!0>>", "System.Threading.Tasks.TaskContinuationOptions"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, ["System.Action`1<System.Threading.Tasks.Task`1<!0>>", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, ["System.Action`1<System.Threading.Tasks.Task`1<!0>>", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskContinuationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeGenericInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, 1, ["System.Func`2<System.Threading.Tasks.Task`1<!0>,!!0>"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeGenericInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, 1, ["System.Func`2<System.Threading.Tasks.Task`1<!0>,!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeGenericInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, 1, ["System.Func`2<System.Threading.Tasks.Task`1<!0>,!!0>", "System.Threading.Tasks.TaskContinuationOptions"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeGenericInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, 1, ["System.Func`2<System.Threading.Tasks.Task`1<!0>,!!0>", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
+        GenericTypeGenericInstanceCall("System.Threading.Tasks.Task`1", "ContinueWith", 1, 1, ["System.Func`2<System.Threading.Tasks.Task`1<!0>,!!0>", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskContinuationOptions", "System.Threading.Tasks.TaskScheduler"], "Faultline.Interception.SimContinuationHooks", "ContinueWith"),
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IEnumerable`1<!!0>", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IEnumerable`1<!!0>", "System.Threading.CancellationToken", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IEnumerable`1<!!0>", "System.Threading.Tasks.ParallelOptions", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
@@ -103,6 +140,15 @@ public static class DefaultRewriteRules
         GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ConfigureAwait", 1, ["System.Threading.Tasks.ConfigureAwaitOptions"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
         ValueTypeInstanceCall("System.Threading.Tasks.ValueTask", "ConfigureAwait", ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
         GenericTypeInstanceCall("System.Threading.Tasks.ValueTask`1", "ConfigureAwait", 1, ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait", isValueTypeReceiver: true),
+        GenericCall("System.Threading.Tasks.TaskAsyncEnumerableExtensions", "ConfigureAwait", 1, ["System.Collections.Generic.IAsyncEnumerable`1<!!0>", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        Call("System.Threading.Tasks.TaskAsyncEnumerableExtensions", "ConfigureAwait", ["System.IAsyncDisposable", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        GenericTypeInstanceCall("System.Threading.Channels.ChannelReader`1", "ReadAllAsync", 1, ["System.Threading.CancellationToken"], "Faultline.Interception.SimChannelHooks", "ReadAllAsync"),
+        Call("System.Threading.Tasks.Task", "WhenEach", ["System.Collections.Generic.IEnumerable`1<System.Threading.Tasks.Task>"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
+        Call("System.Threading.Tasks.Task", "WhenEach", ["System.Threading.Tasks.Task[]"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
+        Call("System.Threading.Tasks.Task", "WhenEach", ["System.ReadOnlySpan`1<System.Threading.Tasks.Task>"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
+        GenericCall("System.Threading.Tasks.Task", "WhenEach", 1, ["System.Collections.Generic.IEnumerable`1<System.Threading.Tasks.Task`1<!!0>>"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
+        GenericCall("System.Threading.Tasks.Task", "WhenEach", 1, ["System.Threading.Tasks.Task`1<!!0>[]"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
+        GenericCall("System.Threading.Tasks.Task", "WhenEach", 1, ["System.ReadOnlySpan`1<System.Threading.Tasks.Task`1<!!0>>"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
 
         // Cancellation timers & System.Threading.Timer
         Ctor("System.Threading.CancellationTokenSource", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
@@ -291,7 +337,17 @@ public static class DefaultRewriteRules
         string targetType,
         string targetMethod,
         bool isValueTypeReceiver = false)
-        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, IsGenericDeclaringType: true, IsValueTypeReceiver: isValueTypeReceiver);
+        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, IsGenericDeclaringType: true, IsValueTypeReceiver: isValueTypeReceiver, DeclaringGenericParameterCount: genericParamCount);
+
+    private static RewriteRule GenericTypeGenericInstanceCall(
+        string sourceType,
+        string sourceMethod,
+        int declaringGenericParamCount,
+        int methodGenericParamCount,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, declaringGenericParamCount + methodGenericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, IsGenericDeclaringType: true, DeclaringGenericParameterCount: declaringGenericParamCount);
 
     private static RewriteRule Ctor(
         string sourceType,

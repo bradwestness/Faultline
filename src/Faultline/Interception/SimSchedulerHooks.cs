@@ -122,17 +122,101 @@ public static class SimSchedulerHooks
         return ThreadPool.QueueUserWorkItem(callBack, state);
     }
 
+    public static bool QueueUserWorkItem<TState>(Action<TState> callBack, TState state, bool preferLocal)
+    {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            engine.EnqueueReady(SimContext.CurrentHost, () => callBack(state));
+            return true;
+        }
+
+        return ThreadPool.QueueUserWorkItem(callBack, state, preferLocal);
+    }
+
+    public static bool UnsafeQueueUserWorkItem(WaitCallback callBack, object? state)
+    {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            engine.EnqueueReady(SimContext.CurrentHost, () => callBack(state));
+            return true;
+        }
+
+        return ThreadPool.UnsafeQueueUserWorkItem(callBack, state);
+    }
+
+    public static bool UnsafeQueueUserWorkItem<TState>(Action<TState> callBack, TState state, bool preferLocal)
+    {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            engine.EnqueueReady(SimContext.CurrentHost, () => callBack(state));
+            return true;
+        }
+
+        return ThreadPool.UnsafeQueueUserWorkItem(callBack, state, preferLocal);
+    }
+
+    public static bool UnsafeQueueUserWorkItem(IThreadPoolWorkItem callBack, bool preferLocal)
+    {
+        ArgumentNullException.ThrowIfNull(callBack);
+
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            engine.EnqueueReady(SimContext.CurrentHost, callBack.Execute);
+            return true;
+        }
+
+        return ThreadPool.UnsafeQueueUserWorkItem(callBack, preferLocal);
+    }
+
     public static Task StartNew(TaskFactory factory, Action action)
         => SimContext.IsSimulating ? Run(action) : factory.StartNew(action);
 
     public static Task StartNew(TaskFactory factory, Action action, CancellationToken cancellationToken)
         => SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken);
 
+    public static Task StartNew(TaskFactory factory, Action action, TaskCreationOptions creationOptions)
+        => SimContext.IsSimulating ? Run(action) : factory.StartNew(action, creationOptions);
+
+#pragma warning disable CA1068 // Must match System.Threading.Tasks.TaskFactory.StartNew BCL parameter order for IL rewriting
+    public static Task StartNew(TaskFactory factory, Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+        => SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken, creationOptions, scheduler);
+
+    public static Task StartNew(TaskFactory factory, Action<object?> action, object? state)
+        => SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state);
+
+    public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, CancellationToken cancellationToken)
+        => SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken);
+
+    public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, TaskCreationOptions creationOptions)
+        => SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state, creationOptions);
+
+    public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+        => SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken, creationOptions, scheduler);
+
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function)
         => SimContext.IsSimulating ? Run(function) : factory.StartNew(function);
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken)
         => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, TaskCreationOptions creationOptions)
+        => SimContext.IsSimulating ? Run(function) : factory.StartNew(function, creationOptions);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+        => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken, creationOptions, scheduler);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state)
+        => SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, CancellationToken cancellationToken)
+        => SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, TaskCreationOptions creationOptions)
+        => SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state, creationOptions);
+
+    public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+        => SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken, creationOptions, scheduler);
+#pragma warning restore CA1068
 
     public static ConfiguredTaskAwaitable ConfigureAwait(Task task, bool continueOnCapturedContext)
     {
@@ -163,6 +247,18 @@ public static class SimSchedulerHooks
 
     public static ConfiguredValueTaskAwaitable<TResult> ConfigureAwait<TResult>(in ValueTask<TResult> task, bool continueOnCapturedContext)
         => task.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+
+    public static ConfiguredCancelableAsyncEnumerable<T> ConfigureAwait<T>(IAsyncEnumerable<T> source, bool continueOnCapturedContext)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+    }
+
+    public static ConfiguredAsyncDisposable ConfigureAwait(IAsyncDisposable source, bool continueOnCapturedContext)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+    }
 
     public static Task ForEachAsync<TSource>(
         IEnumerable<TSource> source,

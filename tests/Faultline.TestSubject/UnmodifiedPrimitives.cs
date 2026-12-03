@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading.Channels;
 
 namespace Faultline.TestSubject;
 
@@ -176,6 +177,88 @@ public static class UnmodifiedPrimitives
         var localAfter = timeProvider.GetLocalNow();
         var elapsed = timeProvider.GetElapsedTime(startTs);
         return (utcBefore, utcAfter, localAfter, elapsed, fired);
+    }
+
+    public static async Task<(List<int> Items, List<int> ThreadIds)> ReadChannelAllConfigureAwaitFalseAsync(
+        ChannelReader<int> reader,
+        CancellationToken ct)
+    {
+        var items = new List<int>();
+        var threads = new List<int>();
+        await foreach (var item in reader.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            threads.Add(Environment.CurrentManagedThreadId);
+            items.Add(item);
+        }
+
+        return (items, threads);
+    }
+
+    public static async Task<(List<int> Results, List<int> ThreadIds)> RunWhenEachConfigureAwaitFalseAsync(params Task<int>[] tasks)
+    {
+        var results = new List<int>();
+        var threads = new List<int>();
+        await foreach (var completed in Task.WhenEach(tasks).ConfigureAwait(false))
+        {
+            threads.Add(Environment.CurrentManagedThreadId);
+            results.Add(await completed.ConfigureAwait(false));
+        }
+
+        return (results, threads);
+    }
+
+    public static async Task<int> RunAsyncDisposableConfigureAwaitFalseAsync(IAsyncDisposable resource)
+    {
+        await using (resource.ConfigureAwait(false))
+        {
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+
+        return Environment.CurrentManagedThreadId;
+    }
+
+    public static async Task<(int Value, List<int> ThreadIds)> RunContinueWithAndThreadPoolAsync()
+    {
+        var threads = new List<int>();
+        var tcs = new TaskCompletionSource<int>();
+
+        ThreadPool.QueueUserWorkItem(
+            static state =>
+            {
+                state.Threads.Add(Environment.CurrentManagedThreadId);
+                state.Tcs.TrySetResult(21);
+            },
+            (Threads: threads, Tcs: tcs),
+            preferLocal: false);
+
+        var doubled = await tcs.Task.ContinueWith(t =>
+        {
+            threads.Add(Environment.CurrentManagedThreadId);
+            return t.Result * 2;
+        });
+
+        var longRunningResult = await Task.Factory.StartNew(
+            state =>
+            {
+                threads.Add(Environment.CurrentManagedThreadId);
+                return (int)state! + 1;
+            },
+            doubled,
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        var voidContinued = new TaskCompletionSource();
+        _ = Task.Delay(5).ContinueWith(
+            _ =>
+            {
+                threads.Add(Environment.CurrentManagedThreadId);
+                voidContinued.TrySetResult();
+            },
+            TaskScheduler.Default);
+        await voidContinued.Task;
+
+        return (longRunningResult, threads);
     }
 
     public sealed class PassthroughTimeProvider : TimeProvider

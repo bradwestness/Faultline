@@ -192,7 +192,7 @@ public sealed class AssemblyRewriter
                 ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");
 
             ImmutableArray<string> expectedTargetParams = rule.IsInstanceMethod
-                ? [FormatReceiverType(rule), .. rule.SourceParameterTypes]
+                ? [FormatReceiverType(rule), .. FormatTargetParams(rule)]
                 : rule.SourceParameterTypes;
 
             var targetMethod = FindMatchingMethod(targetType, rule.TargetMethod, expectedTargetParams, rule.GenericParameterCount)
@@ -280,6 +280,21 @@ public sealed class AssemblyRewriter
 
         if (instruction.Operand is MethodSpecification { Method: { } genericBase } methodSpec)
         {
+            if (genericBase.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericSpecDecl }
+                && TryBuildGenericDeclaringKey(genericBase, genericSpecDecl, methodSpec.Signature?.TypeArguments.Count ?? 0, out var combinedKey)
+                && rules.TryGetValue(combinedKey, out var combinedTarget)
+                && IsOpCodeAllowed(instruction.OpCode, combinedTarget.CallvirtOnly))
+            {
+                RewriteToCall(instruction);
+                var combinedArgs = genericSpecDecl.TypeArguments
+                    .Concat(methodSpec.Signature?.TypeArguments ?? [])
+                    .ToArray();
+                instruction.Operand = new MethodSpecification(
+                    combinedTarget.Method,
+                    new GenericInstanceMethodSignature(combinedArgs));
+                return true;
+            }
+
             if (!TryMatch(genericBase, isConstructor: false, instruction.OpCode, rules, out var replacement))
             {
                 return false;
@@ -297,7 +312,7 @@ public sealed class AssemblyRewriter
 
         if (!isNewObj
             && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
-            && TryBuildGenericDeclaringKey(methodRef, genericDecl, out var genericKey)
+            && TryBuildGenericDeclaringKey(methodRef, genericDecl, methodGenericArity: 0, out var genericKey)
             && rules.TryGetValue(genericKey, out var genericTarget)
             && IsOpCodeAllowed(instruction.OpCode, genericTarget.CallvirtOnly))
         {
@@ -350,16 +365,68 @@ public sealed class AssemblyRewriter
 
     private static string FormatReceiverType(RewriteRule rule)
     {
+        var declCount = rule.DeclaringGenericParameterCount > 0
+            ? rule.DeclaringGenericParameterCount
+            : rule.GenericParameterCount;
         var baseType = rule.IsGenericDeclaringType
-            ? $"{rule.SourceType}<{string.Join(",", Enumerable.Range(0, rule.GenericParameterCount).Select(i => $"!!{i}"))}>"
+            ? $"{rule.SourceType}<{string.Join(",", Enumerable.Range(0, declCount).Select(i => $"!!{i}"))}>"
             : rule.SourceType;
 
         return rule.IsValueTypeReceiver ? $"{baseType}&" : baseType;
     }
 
+    private static IEnumerable<string> FormatTargetParams(RewriteRule rule)
+    {
+        if (!rule.IsGenericDeclaringType)
+        {
+            return rule.SourceParameterTypes;
+        }
+
+        var declCount = rule.DeclaringGenericParameterCount > 0
+            ? rule.DeclaringGenericParameterCount
+            : rule.GenericParameterCount;
+        return rule.SourceParameterTypes.Select(p => MapGenericParamsForStaticHook(p, declCount));
+    }
+
+    private static string MapGenericParamsForStaticHook(string typeSig, int declaringGenericCount)
+    {
+        if (!typeSig.Contains('!', StringComparison.Ordinal))
+        {
+            return typeSig;
+        }
+
+        var sb = new System.Text.StringBuilder(typeSig.Length + 4);
+        var i = 0;
+        while (i < typeSig.Length)
+        {
+            if (typeSig[i] == '!')
+            {
+                var isMethodParam = i + 1 < typeSig.Length && typeSig[i + 1] == '!';
+                i += isMethodParam ? 2 : 1;
+                var start = i;
+                while (i < typeSig.Length && char.IsAsciiDigit(typeSig[i]))
+                {
+                    i++;
+                }
+
+                var index = int.Parse(typeSig.AsSpan(start, i - start), System.Globalization.CultureInfo.InvariantCulture);
+                sb.Append("!!");
+                sb.Append(isMethodParam ? index + declaringGenericCount : index);
+            }
+            else
+            {
+                sb.Append(typeSig[i]);
+                i++;
+            }
+        }
+
+        return sb.ToString();
+    }
+
     private static bool TryBuildGenericDeclaringKey(
         IMethodDefOrRef methodRef,
         GenericInstanceTypeSignature genericDecl,
+        int methodGenericArity,
         out RuleKey key)
     {
         if (methodRef.Name is null || methodRef.Signature is null || genericDecl.GenericType is null)
@@ -373,7 +440,7 @@ public sealed class AssemblyRewriter
             genericDecl.GenericType.FullName,
             methodRef.Name.Value,
             paramKey,
-            genericDecl.TypeArguments.Count,
+            genericDecl.TypeArguments.Count + methodGenericArity,
             IsConstructor: false);
         return true;
     }
