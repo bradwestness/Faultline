@@ -81,4 +81,73 @@ public static class UnmodifiedWorker
         await Task.WhenAll(t1, t2);
         return order;
     }
+
+    public static async Task<(List<int> Order, int PeakConcurrency)> ProcessBatchWithParallelForEachAsync(
+        IEnumerable<int> items,
+        int maxDegreeOfParallelism,
+        CancellationToken cancellationToken = default)
+    {
+        var order = new List<int>();
+        var inFlight = 0;
+        var peak = 0;
+
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = maxDegreeOfParallelism,
+            CancellationToken = cancellationToken,
+        };
+
+        await Parallel.ForEachAsync(items, options, async (item, ct) =>
+        {
+            var current = ++inFlight;
+            if (current > peak)
+            {
+                peak = current;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(5 + Random.Shared.Next(20)), ct);
+                order.Add(item);
+            }
+            finally
+            {
+                inFlight--;
+            }
+        });
+
+        return (order, peak);
+    }
+
+    public static async Task<List<int>> ProcessAsyncStreamWithParallelForEachAsync(
+        int count,
+        int maxDegreeOfParallelism,
+        CancellationToken cancellationToken = default)
+    {
+        var order = new List<int>();
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = maxDegreeOfParallelism,
+            CancellationToken = cancellationToken,
+        };
+
+        await Parallel.ForEachAsync(GenerateAsync(count, cancellationToken), options, async (item, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(5 + Random.Shared.Next(15)), ct);
+            order.Add(item);
+        });
+
+        return order;
+    }
+
+    private static async IAsyncEnumerable<int> GenerateAsync(
+        int count,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(2), cancellationToken);
+            yield return i;
+        }
+    }
 }

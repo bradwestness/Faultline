@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Deterministic `Parallel.ForEachAsync` Interception:** Added `SimSchedulerHooks.ForEachAsync` and `Faultline.Rewriter` rules covering all 6 `Parallel.ForEachAsync` overloads (`IEnumerable<TSource>` and `IAsyncEnumerable<TSource>` with default, `CancellationToken`, and `ParallelOptions`), honoring `MaxDegreeOfParallelism`, seeded worker interleaving, cancellation propagation, and first-exception sibling cancellation inside `SimEngine`.
+
+### Changed
+- **Analyzer `FL0002`:** Exempted `Parallel.ForEachAsync` from `FL0002` since it is now transparently virtualized by `Faultline.Rewriter` (synchronous `Parallel.For`, `Parallel.ForEach`, `Parallel.Invoke`, and PLINQ `AsParallel()` remain flagged).
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

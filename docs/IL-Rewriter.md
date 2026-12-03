@@ -16,6 +16,7 @@
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
 | `Task.Factory.StartNew(...)` (sync & generic) | `SimSchedulerHooks.StartNew(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |
+| `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |

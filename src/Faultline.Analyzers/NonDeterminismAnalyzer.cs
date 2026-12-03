@@ -134,7 +134,7 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (containingType == "System.Threading.Tasks.Parallel" ||
+        if ((containingType == "System.Threading.Tasks.Parallel" && method.Name != "ForEachAsync") ||
             (containingType == "System.Linq.ParallelEnumerable" && method.Name == "AsParallel"))
         {
             var display = $"{containingType}.{method.Name}";

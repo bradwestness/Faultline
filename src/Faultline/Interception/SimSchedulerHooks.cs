@@ -131,4 +131,260 @@ public static class SimSchedulerHooks
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken)
         => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
+
+    public static Task ForEachAsync<TSource>(
+        IEnumerable<TSource> source,
+        Func<TSource, CancellationToken, ValueTask> body)
+        => ForEachAsync(source, new ParallelOptions(), body);
+
+#pragma warning disable CA1068 // Must match System.Threading.Tasks.Parallel.ForEachAsync BCL parameter order for IL rewriting
+    public static Task ForEachAsync<TSource>(
+        IEnumerable<TSource> source,
+        CancellationToken cancellationToken,
+        Func<TSource, CancellationToken, ValueTask> body)
+        => ForEachAsync(source, new ParallelOptions { CancellationToken = cancellationToken }, body);
+#pragma warning restore CA1068
+
+    public static Task ForEachAsync<TSource>(
+        IEnumerable<TSource> source,
+        ParallelOptions parallelOptions,
+        Func<TSource, CancellationToken, ValueTask> body)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(parallelOptions);
+        ArgumentNullException.ThrowIfNull(body);
+
+        if (SimContext.CurrentEngine is not { } engine)
+        {
+            return Parallel.ForEachAsync(source, parallelOptions, body);
+        }
+
+        return ExecuteForEachAsync(engine, SimContext.CurrentHost, source, parallelOptions, body);
+    }
+
+    public static Task ForEachAsync<TSource>(
+        IAsyncEnumerable<TSource> source,
+        Func<TSource, CancellationToken, ValueTask> body)
+        => ForEachAsync(source, new ParallelOptions(), body);
+
+#pragma warning disable CA1068 // Must match System.Threading.Tasks.Parallel.ForEachAsync BCL parameter order for IL rewriting
+    public static Task ForEachAsync<TSource>(
+        IAsyncEnumerable<TSource> source,
+        CancellationToken cancellationToken,
+        Func<TSource, CancellationToken, ValueTask> body)
+        => ForEachAsync(source, new ParallelOptions { CancellationToken = cancellationToken }, body);
+#pragma warning restore CA1068
+
+    public static Task ForEachAsync<TSource>(
+        IAsyncEnumerable<TSource> source,
+        ParallelOptions parallelOptions,
+        Func<TSource, CancellationToken, ValueTask> body)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(parallelOptions);
+        ArgumentNullException.ThrowIfNull(body);
+
+        if (SimContext.CurrentEngine is not { } engine)
+        {
+            return Parallel.ForEachAsync(source, parallelOptions, body);
+        }
+
+        return ExecuteForEachAsync(engine, SimContext.CurrentHost, source, parallelOptions, body);
+    }
+
+    private const int DefaultSimulatedParallelism = 4;
+
+    private static int ResolveParallelism(ParallelOptions parallelOptions)
+        => parallelOptions.MaxDegreeOfParallelism == -1
+            ? DefaultSimulatedParallelism
+            : parallelOptions.MaxDegreeOfParallelism;
+
+    private static async Task ExecuteForEachAsync<TSource>(
+        SimEngine engine,
+        SimHost? host,
+        IEnumerable<TSource> source,
+        ParallelOptions parallelOptions,
+        Func<TSource, CancellationToken, ValueTask> body)
+    {
+        var externalToken = parallelOptions.CancellationToken;
+        externalToken.ThrowIfCancellationRequested();
+
+        var workerCount = ResolveParallelism(parallelOptions);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(externalToken);
+        var linkedToken = linkedCts.Token;
+
+        using var enumerator = source.GetEnumerator();
+        var exhausted = false;
+        Exception? firstFailure = null;
+
+        var workers = new Task[workerCount];
+        for (var i = 0; i < workerCount; i++)
+        {
+            workers[i] = engine.StartHostTask(host, async () =>
+            {
+                while (!linkedToken.IsCancellationRequested && !exhausted)
+                {
+                    if (!enumerator.MoveNext())
+                    {
+                        exhausted = true;
+                        break;
+                    }
+
+                    var item = enumerator.Current;
+                    try
+                    {
+                        await body(item, linkedToken);
+                    }
+                    catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+                    {
+                        engine.RecordTrace(host?.Name, "parallel", "ForEachAsync worker cancelled");
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        firstFailure ??= ex;
+                        if (!linkedCts.IsCancellationRequested)
+                        {
+                            SimEngine.CompleteDeterministically(linkedCts.Cancel);
+                        }
+
+                        throw;
+                    }
+
+                    await engine.YieldAsync(host);
+                }
+            });
+        }
+
+        await WaitForWorkersAsync(workers, firstFailure, externalToken);
+    }
+
+    private static async Task ExecuteForEachAsync<TSource>(
+        SimEngine engine,
+        SimHost? host,
+        IAsyncEnumerable<TSource> source,
+        ParallelOptions parallelOptions,
+        Func<TSource, CancellationToken, ValueTask> body)
+    {
+        var externalToken = parallelOptions.CancellationToken;
+        externalToken.ThrowIfCancellationRequested();
+
+        var workerCount = ResolveParallelism(parallelOptions);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(externalToken);
+        var linkedToken = linkedCts.Token;
+
+        await using var enumerator = source.GetAsyncEnumerator(linkedToken);
+        var exhausted = false;
+        var moving = false;
+        var moveWaiters = new Queue<TaskCompletionSource>();
+        Exception? firstFailure = null;
+
+        async Task<(bool HasItem, TSource Item)> TryMoveNextSerializedAsync()
+        {
+            while (moving)
+            {
+                var waitTcs = new TaskCompletionSource();
+                moveWaiters.Enqueue(waitTcs);
+                await waitTcs.Task;
+            }
+
+            if (exhausted || linkedToken.IsCancellationRequested)
+            {
+#pragma warning disable FE0406 // Returned tuple Item is unused when HasItem is false
+                return (false, default!);
+#pragma warning restore FE0406
+            }
+
+            moving = true;
+            try
+            {
+                if (!await enumerator.MoveNextAsync())
+                {
+                    exhausted = true;
+#pragma warning disable FE0406 // Returned tuple Item is unused when HasItem is false
+                    return (false, default!);
+#pragma warning restore FE0406
+                }
+
+                return (true, enumerator.Current);
+            }
+            finally
+            {
+                moving = false;
+                if (moveWaiters.Count > 0)
+                {
+                    var next = moveWaiters.Dequeue();
+                    SimEngine.CompleteDeterministically(() => next.TrySetResult());
+                }
+            }
+        }
+
+        var workers = new Task[workerCount];
+        for (var i = 0; i < workerCount; i++)
+        {
+            workers[i] = engine.StartHostTask(host, async () =>
+            {
+                while (!linkedToken.IsCancellationRequested && !exhausted)
+                {
+                    var (hasItem, item) = await TryMoveNextSerializedAsync();
+                    if (!hasItem)
+                    {
+                        break;
+                    }
+
+                    try
+                    {
+                        await body(item, linkedToken);
+                    }
+                    catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+                    {
+                        engine.RecordTrace(host?.Name, "parallel", "ForEachAsync worker cancelled");
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        firstFailure ??= ex;
+                        if (!linkedCts.IsCancellationRequested)
+                        {
+                            SimEngine.CompleteDeterministically(linkedCts.Cancel);
+                        }
+
+                        throw;
+                    }
+
+                    await engine.YieldAsync(host);
+                }
+            });
+        }
+
+        await WaitForWorkersAsync(workers, firstFailure, externalToken);
+    }
+
+    private static async Task WaitForWorkersAsync(Task[] workers, Exception? firstFailure, CancellationToken externalToken)
+    {
+        Exception? workerException = null;
+        foreach (var worker in workers)
+        {
+            try
+            {
+                await worker;
+            }
+            catch (Exception ex)
+            {
+                workerException ??= ex;
+            }
+        }
+
+        if (firstFailure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstFailure).Throw();
+        }
+
+        if (workerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(workerException).Throw();
+        }
+
+        externalToken.ThrowIfCancellationRequested();
+    }
 }
