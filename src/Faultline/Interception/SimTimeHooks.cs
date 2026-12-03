@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace Faultline.Interception;
 
@@ -70,13 +71,64 @@ public static class SimTimeHooks
     public static int GetTickCount() => unchecked((int)GetTickCount64());
 #pragma warning restore FE0415
 
+    private sealed class CancelTimerHolder
+    {
+        public SimEngine? Engine { get; set; }
+
+        public SimEventHandle? Handle { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<CancellationTokenSource, CancelTimerHolder> CancelTimers = [];
+
     public static TimeProvider GetSystemTimeProvider()
         => (TimeProvider?)SimContext.CurrentHost?.Clock
         ?? (TimeProvider?)SimContext.CurrentEngine?.Clock
         ?? TimeProvider.System;
 
+    public static DateTimeOffset GetUtcNow(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).GetUtcNow();
+    }
+
+    public static DateTimeOffset GetLocalNow(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).GetLocalNow();
+    }
+
+    public static long GetTimestamp(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).GetTimestamp();
+    }
+
+    public static TimeSpan GetElapsedTime(TimeProvider timeProvider, long startingTimestamp)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).GetElapsedTime(startingTimestamp);
+    }
+
+    public static TimeSpan GetElapsedTime(TimeProvider timeProvider, long startingTimestamp, long endingTimestamp)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).GetElapsedTime(startingTimestamp, endingTimestamp);
+    }
+
+    public static ITimer CreateTimer(TimeProvider timeProvider, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).CreateTimer(callback, state, dueTime, period);
+    }
+
     public static PeriodicTimer CreatePeriodicTimer(TimeSpan period)
         => new(period, GetSystemTimeProvider());
+
+    public static PeriodicTimer CreatePeriodicTimer(TimeSpan period, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return new PeriodicTimer(period, ResolveTimeProvider(timeProvider));
+    }
 
     public static CancellationTokenSource CreateCancellationTokenSource(int millisecondsDelay)
         => CreateCancellationTokenSource(TimeSpan.FromMilliseconds(millisecondsDelay));
@@ -88,9 +140,31 @@ public static class SimTimeHooks
             return new CancellationTokenSource(delay);
         }
 
+        if (delay != Timeout.InfiniteTimeSpan)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        }
+
         var cts = new CancellationTokenSource();
-        CancelAfter(cts, delay);
+        if (delay != Timeout.InfiniteTimeSpan)
+        {
+            CancelAfter(cts, delay);
+        }
+
         return cts;
+    }
+
+    public static CancellationTokenSource CreateCancellationTokenSource(TimeSpan delay, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        if (SimContext.IsSimulating
+            && (ReferenceEquals(timeProvider, TimeProvider.System) || timeProvider is SimClock))
+        {
+            return CreateCancellationTokenSource(delay);
+        }
+
+        return new CancellationTokenSource(delay, timeProvider);
     }
 
     public static Task Delay(int millisecondsDelay)
@@ -112,6 +186,22 @@ public static class SimTimeHooks
         return Task.Delay(delay, cancellationToken);
     }
 
+    public static Task Delay(TimeSpan delay, TimeProvider timeProvider)
+        => Delay(delay, timeProvider, CancellationToken.None);
+
+    public static Task Delay(TimeSpan delay, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        if (SimContext.CurrentEngine is { } engine
+            && (ReferenceEquals(timeProvider, TimeProvider.System) || timeProvider is SimClock))
+        {
+            return engine.DelayAsync(delay, SimContext.CurrentHost, cancellationToken);
+        }
+
+        return Task.Delay(delay, timeProvider, cancellationToken);
+    }
+
     public static void CancelAfter(CancellationTokenSource cts, int millisecondsDelay)
         => CancelAfter(cts, TimeSpan.FromMilliseconds(millisecondsDelay));
 
@@ -121,9 +211,31 @@ public static class SimTimeHooks
 
         if (SimContext.CurrentEngine is { } engine)
         {
-            var host = SimContext.CurrentHost;
-            engine.ScheduleTimer(delay, host, () =>
+            _ = cts.Token;
+
+            if (CancelTimers.TryGetValue(cts, out var existing))
             {
+                existing.Engine?.CancelScheduledEvent(existing.Handle);
+                existing.Handle = null;
+            }
+
+            if (delay == Timeout.InfiniteTimeSpan)
+            {
+                return;
+            }
+
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var host = SimContext.CurrentHost;
+            var holder = existing ?? CancelTimers.GetOrCreateValue(cts);
+            holder.Engine = engine;
+            holder.Handle = engine.ScheduleTimer(delay, host, () =>
+            {
+                holder.Handle = null;
                 try
                 {
                     if (!cts.IsCancellationRequested)
@@ -151,6 +263,12 @@ public static class SimTimeHooks
             return cts.CancelAsync();
         }
 
+        if (CancelTimers.TryGetValue(cts, out var existing))
+        {
+            existing.Engine?.CancelScheduledEvent(existing.Handle);
+            existing.Handle = null;
+        }
+
         try
         {
             SimEngine.CompleteDeterministically(cts.Cancel);
@@ -162,64 +280,46 @@ public static class SimTimeHooks
         }
     }
 
+    public static Task WaitAsync(Task task, CancellationToken cancellationToken)
+        => SimTaskWaiter.WaitAsync(task, Timeout.InfiniteTimeSpan, timeProvider: null, cancellationToken);
+
     public static Task WaitAsync(Task task, TimeSpan timeout)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        return SimContext.IsSimulating
-            ? task.WaitAsync(timeout, GetSystemTimeProvider())
-            : task.WaitAsync(timeout);
-    }
+        => SimTaskWaiter.WaitAsync(task, timeout, timeProvider: null, CancellationToken.None);
 
     public static Task WaitAsync(Task task, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        return SimContext.IsSimulating
-            ? task.WaitAsync(timeout, GetSystemTimeProvider(), cancellationToken)
-            : task.WaitAsync(timeout, cancellationToken);
-    }
+        => SimTaskWaiter.WaitAsync(task, timeout, timeProvider: null, cancellationToken);
 
     public static Task WaitAsync(Task task, TimeSpan timeout, TimeProvider timeProvider)
     {
-        ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider));
+        return SimTaskWaiter.WaitAsync(task, timeout, timeProvider, CancellationToken.None);
     }
 
     public static Task WaitAsync(Task task, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider), cancellationToken);
+        return SimTaskWaiter.WaitAsync(task, timeout, timeProvider, cancellationToken);
     }
+
+    public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, CancellationToken cancellationToken)
+        => SimTaskWaiter.WaitAsync(task, Timeout.InfiniteTimeSpan, timeProvider: null, cancellationToken);
 
     public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        return SimContext.IsSimulating
-            ? task.WaitAsync(timeout, GetSystemTimeProvider())
-            : task.WaitAsync(timeout);
-    }
+        => SimTaskWaiter.WaitAsync(task, timeout, timeProvider: null, CancellationToken.None);
 
     public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        return SimContext.IsSimulating
-            ? task.WaitAsync(timeout, GetSystemTimeProvider(), cancellationToken)
-            : task.WaitAsync(timeout, cancellationToken);
-    }
+        => SimTaskWaiter.WaitAsync(task, timeout, timeProvider: null, cancellationToken);
 
     public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout, TimeProvider timeProvider)
     {
-        ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider));
+        return SimTaskWaiter.WaitAsync(task, timeout, timeProvider, CancellationToken.None);
     }
 
     public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider), cancellationToken);
+        return SimTaskWaiter.WaitAsync(task, timeout, timeProvider, cancellationToken);
     }
 
     public static Task WaitAsync(SemaphoreSlim semaphore)

@@ -110,6 +110,9 @@ public static class UnmodifiedPrimitives
         return (Stopwatch.GetElapsedTime(start), Stopwatch.GetElapsedTime(start, end));
     }
 
+    public static Task WaitTaskWithTokenAsync(Task target, CancellationToken ct)
+        => target.WaitAsync(ct);
+
     public static Task WaitTaskWithTimeoutAsync(Task target, TimeSpan timeout)
         => target.WaitAsync(timeout);
 
@@ -119,6 +122,9 @@ public static class UnmodifiedPrimitives
     public static Task WaitTaskWithTimeProviderAndTokenAsync(Task target, TimeSpan timeout, TimeProvider timeProvider, CancellationToken ct)
         => target.WaitAsync(timeout, timeProvider, ct);
 
+    public static Task<int> WaitGenericTaskWithTokenAsync(Task<int> target, CancellationToken ct)
+        => target.WaitAsync(ct);
+
     public static Task<int> WaitGenericTaskWithTimeoutAsync(Task<int> target, TimeSpan timeout, CancellationToken ct)
         => target.WaitAsync(timeout, ct);
 
@@ -127,6 +133,55 @@ public static class UnmodifiedPrimitives
 
     public static Task<int> WaitGenericTaskWithTimeProviderAndTokenAsync(Task<int> target, TimeSpan timeout, TimeProvider timeProvider, CancellationToken ct)
         => target.WaitAsync(timeout, timeProvider, ct);
+
+    public static Task DelayInfiniteTimeSpanAsync(CancellationToken ct)
+        => Task.Delay(Timeout.InfiniteTimeSpan, ct);
+
+    public static Task DelayInfiniteMsAsync(CancellationToken ct)
+        => Task.Delay(Timeout.Infinite, ct);
+
+    public static Task DelayWithTimeProviderAsync(TimeSpan delay, TimeProvider timeProvider, CancellationToken ct)
+        => Task.Delay(delay, timeProvider, ct);
+
+    public static CancellationTokenSource CreateCtsWithTimeProvider(TimeSpan delay, TimeProvider timeProvider)
+        => new(delay, timeProvider);
+
+    public static CancellationTokenSource CreateInfiniteCts()
+        => new(Timeout.InfiniteTimeSpan);
+
+    public static void ResetCtsCancelAfter(CancellationTokenSource cts, TimeSpan delay)
+        => cts.CancelAfter(delay);
+
+    public static async Task<int> TickPeriodicTimerWithTimeProviderAsync(TimeSpan period, TimeProvider timeProvider, int ticks)
+    {
+        using var timer = new PeriodicTimer(period, timeProvider);
+        var count = 0;
+        while (count < ticks && await timer.WaitForNextTickAsync())
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    public static async Task<(DateTimeOffset UtcBefore, DateTimeOffset UtcAfter, DateTimeOffset LocalAfter, TimeSpan Elapsed, bool TimerFired)>
+        ExerciseCachedTimeProviderInstanceAsync(TimeProvider timeProvider, TimeSpan advance)
+    {
+        var utcBefore = timeProvider.GetUtcNow();
+        var startTs = timeProvider.GetTimestamp();
+        var fired = false;
+        using var timer = timeProvider.CreateTimer(_ => fired = true, null, advance, Timeout.InfiniteTimeSpan);
+        await Task.Delay(advance, timeProvider);
+        var utcAfter = timeProvider.GetUtcNow();
+        var localAfter = timeProvider.GetLocalNow();
+        var elapsed = timeProvider.GetElapsedTime(startTs);
+        return (utcBefore, utcAfter, localAfter, elapsed, fired);
+    }
+
+    public sealed class PassthroughTimeProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow();
+    }
 
     public static Task CancelCtsAsync(CancellationTokenSource cts)
         => cts.CancelAsync();

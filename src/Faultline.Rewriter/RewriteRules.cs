@@ -13,7 +13,8 @@ public sealed record RewriteRule(
     string TargetType,
     string TargetMethod,
     bool IsGenericDeclaringType = false,
-    bool IsValueTypeReceiver = false);
+    bool IsValueTypeReceiver = false,
+    bool CallvirtOnly = false);
 
 public static class DefaultRewriteRules
 {
@@ -31,17 +32,28 @@ public static class DefaultRewriteRules
         Call("System.Environment", "get_TickCount64", [], "Faultline.Interception.SimTimeHooks", "GetTickCount64"),
         Call("System.Environment", "get_TickCount", [], "Faultline.Interception.SimTimeHooks", "GetTickCount"),
         Call("System.TimeProvider", "get_System", [], "Faultline.Interception.SimTimeHooks", "GetSystemTimeProvider"),
+        VirtualInstanceCall("System.TimeProvider", "GetUtcNow", [], "Faultline.Interception.SimTimeHooks", "GetUtcNow"),
+        VirtualInstanceCall("System.TimeProvider", "GetLocalNow", [], "Faultline.Interception.SimTimeHooks", "GetLocalNow"),
+        VirtualInstanceCall("System.TimeProvider", "GetTimestamp", [], "Faultline.Interception.SimTimeHooks", "GetTimestamp"),
+        VirtualInstanceCall("System.TimeProvider", "GetElapsedTime", ["System.Int64"], "Faultline.Interception.SimTimeHooks", "GetElapsedTime"),
+        VirtualInstanceCall("System.TimeProvider", "GetElapsedTime", ["System.Int64", "System.Int64"], "Faultline.Interception.SimTimeHooks", "GetElapsedTime"),
+        VirtualInstanceCall("System.TimeProvider", "CreateTimer", ["System.Threading.TimerCallback", "System.Object", "System.TimeSpan", "System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CreateTimer"),
         Ctor("System.Threading.PeriodicTimer", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CreatePeriodicTimer"),
+        Ctor("System.Threading.PeriodicTimer", ["System.TimeSpan", "System.TimeProvider"], "Faultline.Interception.SimTimeHooks", "CreatePeriodicTimer"),
 
         // Timers / Task.Delay
         Call("System.Threading.Tasks.Task", "Delay", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "Delay"),
         Call("System.Threading.Tasks.Task", "Delay", ["System.Int32", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
         Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "Delay"),
         Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan", "System.TimeProvider"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan", "System.TimeProvider", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan", "System.TimeProvider"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan", "System.TimeProvider", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
         GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.TimeSpan", "System.TimeProvider"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
@@ -95,6 +107,7 @@ public static class DefaultRewriteRules
         // Cancellation timers & System.Threading.Timer
         Ctor("System.Threading.CancellationTokenSource", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
         Ctor("System.Threading.CancellationTokenSource", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
+        Ctor("System.Threading.CancellationTokenSource", ["System.TimeSpan", "System.TimeProvider"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAfter", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "CancelAfter"),
         InstanceCall("System.Threading.CancellationTokenSource", "CancelAsync", [], "Faultline.Interception.SimTimeHooks", "CancelAsync"),
@@ -235,6 +248,14 @@ public static class DefaultRewriteRules
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod);
+
+    private static RewriteRule VirtualInstanceCall(
+        string sourceType,
+        string sourceMethod,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, CallvirtOnly: true);
 
     private static RewriteRule GenericCall(
         string sourceType,

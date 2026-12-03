@@ -180,11 +180,11 @@ public sealed class AssemblyRewriter
         targetModule.Assembly.CustomAttributes.Add(new CustomAttribute(importedCtor, new CustomAttributeSignature()));
     }
 
-    private Dictionary<RuleKey, IMethodDefOrRef> ResolveRuleTargets(
+    private Dictionary<RuleKey, ResolvedTarget> ResolveRuleTargets(
         ModuleDefinition faultlineModule,
         ReferenceImporter importer)
     {
-        var map = new Dictionary<RuleKey, IMethodDefOrRef>();
+        var map = new Dictionary<RuleKey, ResolvedTarget>();
 
         foreach (var rule in _rules)
         {
@@ -206,7 +206,7 @@ public sealed class AssemblyRewriter
                 rule.GenericParameterCount,
                 rule.IsConstructor);
 
-            map[key] = importer.ImportMethod(targetMethod);
+            map[key] = new ResolvedTarget(importer.ImportMethod(targetMethod), rule.CallvirtOnly);
         }
 
         return map;
@@ -254,64 +254,98 @@ public sealed class AssemblyRewriter
         return null;
     }
 
-    private static int RewriteMethodBody(CilMethodBody body, Dictionary<RuleKey, IMethodDefOrRef> rules)
+    private static int RewriteMethodBody(CilMethodBody body, Dictionary<RuleKey, ResolvedTarget> rules)
     {
         var count = 0;
 
         foreach (var instruction in body.Instructions)
         {
-            var isNewObj = instruction.OpCode == CilOpCodes.Newobj;
-            var isCall = instruction.OpCode == CilOpCodes.Call || instruction.OpCode == CilOpCodes.Callvirt;
-
-            if (!isCall && !isNewObj)
+            if (TryRewriteInstruction(instruction, rules))
             {
-                continue;
-            }
-
-            if (instruction.Operand is MethodSpecification methodSpec && methodSpec.Method is { } genericBase)
-            {
-                if (TryBuildKey(genericBase, isConstructor: false, out var key) && rules.TryGetValue(key, out var replacement))
-                {
-                    if (instruction.OpCode == CilOpCodes.Callvirt)
-                    {
-                        instruction.OpCode = CilOpCodes.Call;
-                    }
-
-                    instruction.Operand = new MethodSpecification(replacement, methodSpec.Signature);
-                    count++;
-                }
-            }
-            else if (instruction.Operand is IMethodDefOrRef methodRef)
-            {
-                if (!isNewObj
-                    && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
-                    && TryBuildGenericDeclaringKey(methodRef, genericDecl, out var genericKey)
-                    && rules.TryGetValue(genericKey, out var genericReplacement))
-                {
-                    if (instruction.OpCode == CilOpCodes.Callvirt)
-                    {
-                        instruction.OpCode = CilOpCodes.Call;
-                    }
-
-                    instruction.Operand = new MethodSpecification(
-                        genericReplacement,
-                        new GenericInstanceMethodSignature(genericDecl.TypeArguments));
-                    count++;
-                }
-                else if (TryBuildKey(methodRef, isNewObj, out var key) && rules.TryGetValue(key, out var replacement))
-                {
-                    if (isNewObj || instruction.OpCode == CilOpCodes.Callvirt)
-                    {
-                        instruction.OpCode = CilOpCodes.Call;
-                    }
-
-                    instruction.Operand = replacement;
-                    count++;
-                }
+                count++;
             }
         }
 
         return count;
+    }
+
+    private static bool TryRewriteInstruction(CilInstruction instruction, Dictionary<RuleKey, ResolvedTarget> rules)
+    {
+        var isNewObj = instruction.OpCode == CilOpCodes.Newobj;
+        var isCall = instruction.OpCode == CilOpCodes.Call || instruction.OpCode == CilOpCodes.Callvirt;
+        if (!isCall && !isNewObj)
+        {
+            return false;
+        }
+
+        if (instruction.Operand is MethodSpecification { Method: { } genericBase } methodSpec)
+        {
+            if (!TryMatch(genericBase, isConstructor: false, instruction.OpCode, rules, out var replacement))
+            {
+                return false;
+            }
+
+            RewriteToCall(instruction);
+            instruction.Operand = new MethodSpecification(replacement, methodSpec.Signature);
+            return true;
+        }
+
+        if (instruction.Operand is not IMethodDefOrRef methodRef)
+        {
+            return false;
+        }
+
+        if (!isNewObj
+            && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
+            && TryBuildGenericDeclaringKey(methodRef, genericDecl, out var genericKey)
+            && rules.TryGetValue(genericKey, out var genericTarget)
+            && IsOpCodeAllowed(instruction.OpCode, genericTarget.CallvirtOnly))
+        {
+            RewriteToCall(instruction);
+            instruction.Operand = new MethodSpecification(
+                genericTarget.Method,
+                new GenericInstanceMethodSignature(genericDecl.TypeArguments));
+            return true;
+        }
+
+        if (TryMatch(methodRef, isNewObj, instruction.OpCode, rules, out var directReplacement))
+        {
+            RewriteToCall(instruction);
+            instruction.Operand = directReplacement;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryMatch(
+        IMethodDefOrRef methodRef,
+        bool isConstructor,
+        CilOpCode opCode,
+        Dictionary<RuleKey, ResolvedTarget> rules,
+        out IMethodDefOrRef replacement)
+    {
+        if (TryBuildKey(methodRef, isConstructor, out var key)
+            && rules.TryGetValue(key, out var target)
+            && IsOpCodeAllowed(opCode, target.CallvirtOnly))
+        {
+            replacement = target.Method;
+            return true;
+        }
+
+        replacement = methodRef;
+        return false;
+    }
+
+    private static bool IsOpCodeAllowed(CilOpCode opCode, bool callvirtOnly)
+        => !callvirtOnly || opCode == CilOpCodes.Callvirt;
+
+    private static void RewriteToCall(CilInstruction instruction)
+    {
+        if (instruction.OpCode == CilOpCodes.Newobj || instruction.OpCode == CilOpCodes.Callvirt)
+        {
+            instruction.OpCode = CilOpCodes.Call;
+        }
     }
 
     private static string FormatReceiverType(RewriteRule rule)
@@ -361,6 +395,8 @@ public sealed class AssemblyRewriter
             isConstructor);
         return true;
     }
+
+    private readonly record struct ResolvedTarget(IMethodDefOrRef Method, bool CallvirtOnly);
 
     private readonly record struct RuleKey(
         string DeclaringType,

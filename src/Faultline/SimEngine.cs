@@ -131,7 +131,11 @@ public sealed class SimEngine
         SimEventKind kind,
         CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        var isInfinite = delay == Timeout.InfiniteTimeSpan;
+        if (!isInfinite)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        }
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -150,6 +154,11 @@ public sealed class SimEngine
                 CancelScheduledEvent(timerHandle);
                 EnqueueReady(effectiveHost, () => CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken)));
             });
+        }
+
+        if (isInfinite)
+        {
+            return tcs.Task;
         }
 
         timerHandle = ScheduleTimer(

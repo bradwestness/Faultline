@@ -288,6 +288,142 @@ public sealed class AsyncPrimitivesInterceptionTests
     }
 
     [Fact]
+    public void UnmodifiedTaskDelayInfinite_ParksUntilCancelledWithoutTimer()
+    {
+        var world = new SimWorld(seed: 110);
+
+        world.Run(async sim =>
+        {
+            using var cts1 = new CancellationTokenSource();
+            using var cts2 = new CancellationTokenSource();
+            var parked1Done = new TaskCompletionSource();
+            var parked2Done = new TaskCompletionSource();
+
+            sim.AddHost("lane1", async _ =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    UnmodifiedPrimitives.DelayInfiniteTimeSpanAsync(cts1.Token));
+                parked1Done.TrySetResult();
+            });
+
+            sim.AddHost("lane2", async _ =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    UnmodifiedPrimitives.DelayInfiniteMsAsync(cts2.Token));
+                parked2Done.TrySetResult();
+            });
+
+            await sim.YieldAsync();
+            Assert.Equal(0, sim.PendingTimerCount);
+
+            await sim.DelayAsync(TimeSpan.FromMinutes(30));
+            Assert.False(parked1Done.Task.IsCompleted);
+            Assert.False(parked2Done.Task.IsCompleted);
+
+            await UnmodifiedPrimitives.CancelCtsAsync(cts1);
+            await parked1Done.Task;
+            Assert.False(parked2Done.Task.IsCompleted);
+
+            await UnmodifiedPrimitives.CancelCtsAsync(cts2);
+            await parked2Done.Task;
+            Assert.Equal(TimeSpan.FromMinutes(30), sim.Elapsed);
+
+            // CancelAfter(Timeout.InfiniteTimeSpan) cancels a previously scheduled CancelAfter timer.
+            using var infiniteCts = UnmodifiedPrimitives.CreateInfiniteCts();
+            UnmodifiedPrimitives.ResetCtsCancelAfter(infiniteCts, TimeSpan.FromMinutes(1));
+            UnmodifiedPrimitives.ResetCtsCancelAfter(infiniteCts, Timeout.InfiniteTimeSpan);
+            await sim.DelayAsync(TimeSpan.FromMinutes(10));
+            Assert.False(infiniteCts.IsCancellationRequested);
+        });
+    }
+
+    [Fact]
+    public void UnmodifiedTokenOnlyTaskWaitAsync_AndBatchJoin_StayOnSimulationThread()
+    {
+        var simThreadId = Environment.CurrentManagedThreadId;
+
+        SimRunner.Explore(seedCount: 20, async sim =>
+        {
+            using var cts = new CancellationTokenSource();
+            var sharedGate = new TaskCompletionSource<int>();
+            var observedThreads = new List<int>();
+            var results = new int[4];
+
+            var joiners = Enumerable.Range(0, 4).Select(i =>
+            {
+                var done = new TaskCompletionSource();
+                sim.AddHost($"joiner-{i}", async _ =>
+                {
+                    results[i] = await UnmodifiedPrimitives.WaitGenericTaskWithTokenAsync(sharedGate.Task, cts.Token);
+                    observedThreads.Add(Environment.CurrentManagedThreadId);
+                    done.TrySetResult();
+                });
+                return done.Task;
+            }).ToArray();
+
+            var voidGate = new TaskCompletionSource();
+            var cancelledJoinerDone = new TaskCompletionSource();
+            using var cancelMe = new CancellationTokenSource();
+            sim.AddHost("cancel-joiner", async _ =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    UnmodifiedPrimitives.WaitTaskWithTokenAsync(voidGate.Task, cancelMe.Token));
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                cancelledJoinerDone.TrySetResult();
+            });
+
+            await sim.DelayAsync(TimeSpan.FromMilliseconds(50));
+            await UnmodifiedPrimitives.CancelCtsAsync(cancelMe);
+            await cancelledJoinerDone.Task;
+
+            sharedGate.TrySetResult(42);
+            await Task.WhenAll(joiners);
+
+            Assert.All(results, r => Assert.Equal(42, r));
+            Assert.All(observedThreads, tid => Assert.Equal(simThreadId, tid));
+        });
+    }
+
+    [Fact]
+    public void UnmodifiedCachedTimeProviderAPIs_UseVirtualClockAndPreserveBaseCalls()
+    {
+        var cachedSystemTime = TimeProvider.System;
+        var sw = Stopwatch.StartNew();
+        var world = new SimWorld(seed: 111);
+
+        world.Run(async sim =>
+        {
+            // Task.Delay(TimeSpan, TimeProvider, CT) with cached TimeProvider.System
+            await UnmodifiedPrimitives.DelayWithTimeProviderAsync(TimeSpan.FromMinutes(3), cachedSystemTime, CancellationToken.None);
+            Assert.Equal(TimeSpan.FromMinutes(3), sim.Elapsed);
+
+            // new CancellationTokenSource(TimeSpan, TimeProvider) with cached TimeProvider.System
+            using var cts = UnmodifiedPrimitives.CreateCtsWithTimeProvider(TimeSpan.FromMinutes(2), cachedSystemTime);
+            await sim.DelayAsync(TimeSpan.FromMinutes(2));
+            Assert.True(cts.IsCancellationRequested);
+
+            // new PeriodicTimer(TimeSpan, TimeProvider) with cached TimeProvider.System
+            var ticks = await UnmodifiedPrimitives.TickPeriodicTimerWithTimeProviderAsync(TimeSpan.FromMinutes(1), cachedSystemTime, ticks: 3);
+            Assert.Equal(3, ticks);
+            Assert.Equal(TimeSpan.FromMinutes(8), sim.Elapsed);
+
+            // Cached TimeProvider.System instance methods (GetUtcNow, GetLocalNow, GetTimestamp, GetElapsedTime, CreateTimer)
+            var probe = await UnmodifiedPrimitives.ExerciseCachedTimeProviderInstanceAsync(cachedSystemTime, TimeSpan.FromMinutes(5));
+            Assert.Equal(TimeSpan.FromMinutes(5), probe.UtcAfter - probe.UtcBefore);
+            Assert.Equal(TimeSpan.FromMinutes(5), probe.Elapsed);
+            Assert.Equal(probe.UtcAfter.UtcDateTime, probe.LocalAfter.UtcDateTime);
+            Assert.True(probe.TimerFired);
+
+            // Subclass calling base.GetUtcNow() must not recurse infinitely (CallvirtOnly guard).
+            var customTp = new UnmodifiedPrimitives.PassthroughTimeProvider();
+            Assert.True(customTp.GetUtcNow() > DateTimeOffset.MinValue);
+        });
+
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected virtual time, took {sw.Elapsed}");
+    }
+
+    [Fact]
     public void NewInterceptions_ReplayBitForBitDeterministically()
     {
         var cachedSystemTime = TimeProvider.System;
@@ -401,14 +537,29 @@ public sealed class AsyncPrimitivesInterceptionTests
         Assert.True(SimTimeHooks.GetElapsedTime(ts) >= TimeSpan.Zero);
         Assert.Equal(TimeSpan.Zero, SimTimeHooks.GetElapsedTime(ts, ts));
 
+        await SimTimeHooks.WaitAsync(Task.CompletedTask, CancellationToken.None);
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1));
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), CancellationToken.None);
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), TimeProvider.System);
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), TimeProvider.System, CancellationToken.None);
+        Assert.Equal(6, await SimTimeHooks.WaitAsync(Task.FromResult(6), CancellationToken.None));
         Assert.Equal(7, await SimTimeHooks.WaitAsync(Task.FromResult(7), TimeSpan.FromSeconds(1)));
         Assert.Equal(8, await SimTimeHooks.WaitAsync(Task.FromResult(8), TimeSpan.FromSeconds(1), CancellationToken.None));
         Assert.Equal(12, await SimTimeHooks.WaitAsync(Task.FromResult(12), TimeSpan.FromSeconds(1), TimeProvider.System));
         Assert.Equal(13, await SimTimeHooks.WaitAsync(Task.FromResult(13), TimeSpan.FromSeconds(1), TimeProvider.System, CancellationToken.None));
+
+        await SimTimeHooks.Delay(TimeSpan.Zero, TimeProvider.System);
+        await SimTimeHooks.Delay(TimeSpan.Zero, TimeProvider.System, CancellationToken.None);
+        using var tpCts = SimTimeHooks.CreateCancellationTokenSource(Timeout.InfiniteTimeSpan, TimeProvider.System);
+        Assert.False(tpCts.IsCancellationRequested);
+        using var tpTimer = SimTimeHooks.CreatePeriodicTimer(TimeSpan.FromSeconds(10), TimeProvider.System);
+        Assert.True(SimTimeHooks.GetUtcNow(TimeProvider.System) > DateTimeOffset.MinValue);
+        Assert.True(SimTimeHooks.GetLocalNow(TimeProvider.System) > DateTimeOffset.MinValue);
+        var tpTs = SimTimeHooks.GetTimestamp(TimeProvider.System);
+        Assert.True(SimTimeHooks.GetElapsedTime(TimeProvider.System, tpTs) >= TimeSpan.Zero);
+        Assert.Equal(TimeSpan.Zero, SimTimeHooks.GetElapsedTime(TimeProvider.System, tpTs, tpTs));
+        using var tpItimer = SimTimeHooks.CreateTimer(TimeProvider.System, static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Assert.NotNull(tpItimer);
 
         using var cts = new CancellationTokenSource();
         await SimTimeHooks.CancelAsync(cts);
