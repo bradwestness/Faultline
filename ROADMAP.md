@@ -4,13 +4,11 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Now
 
-- **Seed shrinking & minimal repro timelines** — Automatically bisect/minimize failing multi-host fault schedules to produce the shortest human-readable failure trace.
 - **HTTP/2 & gRPC-dotnet streaming over `SimNetwork`** — Full bidirectional HTTP/2 framing support over `SimStream` for unmodified `Grpc.Net.Client` + `Grpc.AspNetCore` clusters.
 
 ## Next
 
 - **Deterministic `UdpClient` & multicast virtualization** — Intercept `System.Net.Sockets.UdpClient` over `SimUdpSocket` for gossip and discovery protocols.
-- **Chaos & fault-injection profiles** — Prebuilt declarative fault schedules (rolling restarts, asymmetric split-brain, clock-skew storms, disk-full / fsync-delay bursts) composable via `SimRunner`.
 
 ## Later
 

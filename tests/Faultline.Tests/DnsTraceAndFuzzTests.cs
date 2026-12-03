@@ -9,6 +9,7 @@ using Faultline.Tool;
 
 namespace Faultline.Tests;
 
+[Collection("EnvVarTests")]
 public sealed class DnsTraceAndFuzzTests
 {
     [Fact]

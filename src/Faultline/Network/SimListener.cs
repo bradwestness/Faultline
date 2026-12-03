@@ -30,6 +30,11 @@ public sealed class SimListener : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimListener.AcceptAsync") is { } injected)
+        {
+            return Task.FromException<SimStream>(injected);
+        }
+
         if (_pending.TryDequeue(out var stream))
         {
             return Task.FromResult(stream);

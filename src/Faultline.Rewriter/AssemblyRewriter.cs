@@ -10,7 +10,8 @@ public sealed record RewriteResult(
     string AssemblyPath,
     bool Skipped,
     int RewrittenCallCount,
-    string? SkipReason = null);
+    string? SkipReason = null,
+    int InjectedPreemptionCount = 0);
 
 /// <summary>
 /// Rewrites compiled .NET assemblies using AsmResolver to redirect non-deterministic BCL calls
@@ -39,7 +40,7 @@ public sealed class AssemblyRewriter
         _rules = rules ?? DefaultRewriteRules.All;
     }
 
-    public RewriteResult RewriteFile(string assemblyPath, string faultlineAssemblyPath)
+    public RewriteResult RewriteFile(string assemblyPath, string faultlineAssemblyPath, RewriteOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(faultlineAssemblyPath);
@@ -63,10 +64,15 @@ public sealed class AssemblyRewriter
         var faultlineModule = ModuleDefinition.FromFile(faultlineAssemblyPath);
         var importer = module.DefaultImporter;
         var resolvedRules = ResolveRuleTargets(faultlineModule, importer);
+        var yieldMethod = options is { HasPreemptionEnabled: true }
+            ? PreemptionInjector.ResolveYieldMethod(faultlineModule, importer)
+            : null;
 
         var rewriteCount = 0;
+        var preemptionCount = 0;
         foreach (var type in module.GetAllTypes())
         {
+            var injectPreemptions = yieldMethod is not null && options is not null && PreemptionInjector.ShouldInjectInType(type, options);
             foreach (var method in type.Methods)
             {
                 if (method.CilMethodBody is not { } body)
@@ -75,10 +81,14 @@ public sealed class AssemblyRewriter
                 }
 
                 rewriteCount += RewriteMethodBody(body, resolvedRules);
+                if (injectPreemptions && yieldMethod is not null)
+                {
+                    preemptionCount += PreemptionInjector.InjectIntoMethodBody(body, yieldMethod);
+                }
             }
         }
 
-        if (rewriteCount == 0)
+        if (rewriteCount == 0 && preemptionCount == 0)
         {
             return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: 0);
         }
@@ -89,13 +99,14 @@ public sealed class AssemblyRewriter
         module.Write(tempPath);
         File.Move(tempPath, assemblyPath, overwrite: true);
 
-        return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: rewriteCount);
+        return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: rewriteCount, InjectedPreemptionCount: preemptionCount);
     }
 
     public IReadOnlyList<RewriteResult> RewriteDirectory(
         string directoryPath,
         string faultlineAssemblyPath,
-        IReadOnlyCollection<string>? includeAssemblies = null)
+        IReadOnlyCollection<string>? includeAssemblies = null,
+        RewriteOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
         var results = new List<RewriteResult>();
@@ -121,7 +132,7 @@ public sealed class AssemblyRewriter
                 continue;
             }
 
-            results.Add(RewriteFile(dllPath, faultlineAssemblyPath));
+            results.Add(RewriteFile(dllPath, faultlineAssemblyPath, options));
         }
 
         return results;

@@ -66,6 +66,7 @@ public sealed class SimClock : TimeProvider
         private TimeSpan _period;
         private long _generation;
         private bool _disposed;
+        private SimEventHandle? _pendingHandle;
 
         public SimTimer(SimEngine engine, SimHost? host, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -85,6 +86,8 @@ public sealed class SimClock : TimeProvider
             }
 
             _period = period;
+            _engine.CancelScheduledEvent(_pendingHandle);
+            _pendingHandle = null;
             _generation++;
             Schedule(dueTime);
             return true;
@@ -94,6 +97,8 @@ public sealed class SimClock : TimeProvider
         {
             _disposed = true;
             _generation++;
+            _engine.CancelScheduledEvent(_pendingHandle);
+            _pendingHandle = null;
         }
 
         public ValueTask DisposeAsync()
@@ -112,7 +117,7 @@ public sealed class SimClock : TimeProvider
             ArgumentOutOfRangeException.ThrowIfLessThan(dueTime, TimeSpan.Zero);
 
             var expectedGen = _generation;
-            _engine.ScheduleTimer(dueTime, _host, () =>
+            _pendingHandle = _engine.ScheduleTimer(dueTime, _host, () =>
             {
                 if (_disposed || _generation != expectedGen)
                 {

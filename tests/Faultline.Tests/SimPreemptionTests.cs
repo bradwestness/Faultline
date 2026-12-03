@@ -1,0 +1,387 @@
+using Faultline.Rewriter;
+using Faultline.TestSubject;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Faultline.Tests;
+
+public sealed class SimPreemptionTests
+{
+    [Fact]
+    public void SimYield_OutsideSimulation_IsNoOp()
+    {
+        Sim.Yield();
+        Assert.False(SimContext.IsSimulating);
+    }
+
+    [Fact]
+    public void HandPlacedSimYield_CatchesCheckThenActRace_AndReplaysDeterministically()
+    {
+        static int RunRace(ulong seed)
+        {
+            var claimed = false;
+            var winners = 0;
+
+            var world = new SimWorld(seed);
+            world.Run(async sim =>
+            {
+                var t1 = sim.AddHost("a").RunTaskAsync(() =>
+                {
+                    if (!claimed)
+                    {
+                        Sim.Yield();
+                        claimed = true;
+                        winners++;
+                    }
+
+                    return Task.CompletedTask;
+                });
+
+                var t2 = sim.AddHost("b").RunTaskAsync(() =>
+                {
+                    if (!claimed)
+                    {
+                        Sim.Yield();
+                        claimed = true;
+                        winners++;
+                    }
+
+                    return Task.CompletedTask;
+                });
+
+                await Task.WhenAll(t1, t2);
+            });
+
+            return winners;
+        }
+
+        ulong? failingSeed = null;
+        for (ulong seed = 1; seed <= 50; seed++)
+        {
+            if (RunRace(seed) == 2)
+            {
+                failingSeed = seed;
+                break;
+            }
+        }
+
+        Assert.NotNull(failingSeed);
+
+        // Same seed must reproduce the exact race every time.
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(2, RunRace(failingSeed.Value));
+        }
+    }
+
+    [Fact]
+    public void HandPlacedSimYield_FifoPolicy_InterleavesDeterministically()
+    {
+        var log = new List<string>();
+        var world = new SimWorld(new SimWorldOptions
+        {
+            Seed = 1,
+            SchedulingPolicy = SimSchedulingPolicy.Fifo,
+        });
+
+        world.Run(async sim =>
+        {
+            var a = sim.AddHost("a").RunTaskAsync(() =>
+            {
+                log.Add("a1");
+                Sim.Yield();
+                log.Add("a2");
+                return Task.CompletedTask;
+            });
+
+            var b = sim.AddHost("b").RunTaskAsync(() =>
+            {
+                log.Add("b1");
+                return Task.CompletedTask;
+            });
+
+            await Task.WhenAll(a, b);
+        });
+
+        Assert.Equal(["a1", "b1", "a2"], log);
+        Assert.True(world.Engine.SyncPreemptionCount >= 1);
+    }
+
+    [Fact]
+    public void HandPlacedSimYield_RespectsMaxSyncPreemptionDepthAndMaxSteps()
+    {
+        var world = new SimWorld(new SimWorldOptions
+        {
+            Seed = 1,
+            SchedulingPolicy = SimSchedulingPolicy.Fifo,
+            MaxSyncPreemptionDepth = 2,
+        });
+
+        world.Run(async sim =>
+        {
+            var a = sim.AddHost("a").RunTaskAsync(() =>
+            {
+                Sim.Yield();
+                return Task.CompletedTask;
+            });
+
+            var b = sim.AddHost("b").RunTaskAsync(() =>
+            {
+                Sim.Yield();
+                return Task.CompletedTask;
+            });
+
+            var c = sim.AddHost("c").RunTaskAsync(() =>
+            {
+                Sim.Yield();
+                return Task.CompletedTask;
+            });
+
+            await Task.WhenAll(a, b, c);
+        });
+
+        var budgetWorld = new SimWorld(new SimWorldOptions
+        {
+            Seed = 1,
+            SchedulingPolicy = SimSchedulingPolicy.Fifo,
+            MaxSteps = 5,
+        });
+
+        Assert.Throws<SimTimeoutException>(() =>
+        {
+            budgetWorld.Run(async sim =>
+            {
+                var h = sim.AddHost("spin");
+                var tasks = Enumerable.Range(0, 10)
+                    .Select(_ => h.RunTaskAsync(() =>
+                    {
+                        Sim.Yield();
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+
+                await Task.WhenAll(tasks);
+            });
+        });
+    }
+
+    [Fact]
+    public void RewrittenVolatileCheckThenAct_CatchesDoubleClaimRaceDeterministically()
+    {
+        static int RunVolatileRace(ulong seed)
+        {
+            var state = new UnmodifiedLockFreeState();
+            var world = new SimWorld(seed);
+
+            world.Run(async sim =>
+            {
+                var t1 = sim.AddHost("worker-1").RunTaskAsync(() =>
+                {
+                    state.TryClaimRacy();
+                    return Task.CompletedTask;
+                });
+
+                var t2 = sim.AddHost("worker-2").RunTaskAsync(() =>
+                {
+                    state.TryClaimRacy();
+                    return Task.CompletedTask;
+                });
+
+                await Task.WhenAll(t1, t2);
+            });
+
+            return state.ClaimCount;
+        }
+
+        ulong? doubleClaimSeed = null;
+        for (ulong seed = 1; seed <= 50; seed++)
+        {
+            if (RunVolatileRace(seed) == 2)
+            {
+                doubleClaimSeed = seed;
+                break;
+            }
+        }
+
+        Assert.NotNull(doubleClaimSeed);
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(2, RunVolatileRace(doubleClaimSeed.Value));
+        }
+    }
+
+    [Fact]
+    public void RewrittenCasLoop_RemainsLinearizableUnderSynchronousPreemption()
+    {
+        for (ulong seed = 1; seed <= 25; seed++)
+        {
+            var state = new UnmodifiedLockFreeState();
+            var world = new SimWorld(seed);
+
+            world.Run(async sim =>
+            {
+                var tasks = Enumerable.Range(0, 4)
+                    .Select(i => sim.AddHost($"h-{i}").RunTaskAsync(() =>
+                    {
+                        for (var step = 0; step < 3; step++)
+                        {
+                            state.IncrementWithCasLoop();
+                        }
+
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+
+                await Task.WhenAll(tasks);
+            });
+
+            Assert.Equal(12, state.CasValue);
+            Assert.True(world.Engine.SyncPreemptionCount > 0);
+        }
+    }
+
+    [Fact]
+    public void RewrittenMonitorAndLock_ExploreMultipleOrdersAcrossSeeds()
+    {
+        var monitorOrders = new HashSet<string>();
+        var lockOrders = new HashSet<string>();
+
+        for (ulong seed = 1; seed <= 30; seed++)
+        {
+            var monitorState = new UnmodifiedLockFreeState();
+            new SimWorld(seed).Run(async sim =>
+            {
+                var t1 = sim.AddHost("a").RunTaskAsync(() =>
+                {
+                    monitorState.RecordUnderMonitor("A");
+                    return Task.CompletedTask;
+                });
+                var t2 = sim.AddHost("b").RunTaskAsync(() =>
+                {
+                    monitorState.RecordUnderMonitor("B");
+                    return Task.CompletedTask;
+                });
+                await Task.WhenAll(t1, t2);
+            });
+            monitorOrders.Add(string.Join(",", monitorState.LockOrder));
+
+            var lockState = new UnmodifiedLockFreeState();
+            new SimWorld(seed).Run(async sim =>
+            {
+                var t1 = sim.AddHost("a").RunTaskAsync(() =>
+                {
+                    lockState.RecordUnderLock("A");
+                    return Task.CompletedTask;
+                });
+                var t2 = sim.AddHost("b").RunTaskAsync(() =>
+                {
+                    lockState.RecordUnderLock("B");
+                    return Task.CompletedTask;
+                });
+                await Task.WhenAll(t1, t2);
+            });
+            lockOrders.Add(string.Join(",", lockState.LockOrder));
+        }
+
+        Assert.True(monitorOrders.Count > 1, "Expected Monitor preemption to explore multiple orderings.");
+        Assert.True(lockOrders.Count > 1, "Expected Lock preemption to explore multiple orderings.");
+    }
+
+    [Fact]
+    public void AssemblyRewriter_PreemptionOptions_FilterByAssemblyTypeAndWildcard()
+    {
+        const string source = """
+            using System.Threading;
+            namespace Sample.LockFree
+            {
+                public sealed class CounterA
+                {
+                    private int _x;
+                    private string? _ref;
+                    private readonly object _gate = new();
+                    public void Touch()
+                    {
+                        var v = Volatile.Read(ref _x);
+                        Volatile.Write(ref _x, v + 1);
+                        Interlocked.Exchange(ref _ref, "ok");
+                        Monitor.Enter(_gate);
+                        Monitor.Exit(_gate);
+                    }
+                }
+            }
+            namespace Sample.Other
+            {
+                public sealed class CounterB
+                {
+                    private int _y;
+                    public int Inc() => Interlocked.Increment(ref _y);
+                }
+            }
+            """;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-preempt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+
+            // 1. Default (opt-out): 0 preemption points injected.
+            var dllNone = CompileToTempDll(source, Path.Combine(tempDir, "none.dll"));
+            var resNone = rewriter.RewriteFile(dllNone, faultlinePath);
+            Assert.Equal(0, resNone.InjectedPreemptionCount);
+
+            // 2. Whole-assembly opt-in: both CounterA (4 calls) and CounterB (1 call) = 5 preemption points.
+            var dllAll = CompileToTempDll(source, Path.Combine(tempDir, "all.dll"));
+            var resAll = rewriter.RewriteFile(dllAll, faultlinePath, new RewriteOptions { InjectPreemptionPoints = true });
+            Assert.Equal(5, resAll.InjectedPreemptionCount);
+
+            // 3. Wildcard filter (Sample.LockFree.*): only CounterA (4 calls).
+            var dllWildcard = CompileToTempDll(source, Path.Combine(tempDir, "wildcard.dll"));
+            var resWildcard = rewriter.RewriteFile(dllWildcard, faultlinePath, new RewriteOptions
+            {
+                PreemptionTypes = ["Sample.LockFree.*"],
+            });
+            Assert.Equal(4, resWildcard.InjectedPreemptionCount);
+
+            // 4. Simple type name filter (CounterB): only CounterB (1 call).
+            var dllSimple = CompileToTempDll(source, Path.Combine(tempDir, "simple.dll"));
+            var resSimple = rewriter.RewriteFile(dllSimple, faultlinePath, new RewriteOptions
+            {
+                PreemptionTypes = ["CounterB"],
+            });
+            Assert.Equal(1, resSimple.InjectedPreemptionCount);
+
+            // 5. CLI --preempt and --preempt-types flags.
+            var dllCli = CompileToTempDll(source, Path.Combine(tempDir, "cli.dll"));
+            var exitCode = RewriterCli.Run(["--faultline", faultlinePath, "--file", dllCli, "--preempt-types", "Sample.Other.CounterB"]);
+            Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static string CompileToTempDll(string source, string outputPath)
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(source);
+        var refs = new MetadataReference[]
+        {
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Interlocked).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Monitor).Assembly.Location),
+        };
+
+        var compilation = CSharpCompilation.Create(
+            Path.GetFileNameWithoutExtension(outputPath),
+            [syntaxTree],
+            refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var emitResult = compilation.Emit(outputPath);
+        Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+        return outputPath;
+    }
+}

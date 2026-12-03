@@ -147,4 +147,126 @@ public static class SimRunner
 
         return baseline;
     }
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by cancelling its <see cref="CancellationToken"/> at every
+    /// await point <c>N = 1..M</c> and asserting <paramref name="verifyCleanup"/> (plus no unobserved
+    /// host task faults). On the first failure, replays with tracing enabled and throws
+    /// <see cref="SimFaultSweepFailureException"/> reporting the failing <c>N</c>, seed, and await site.
+    /// </summary>
+    public static SimFaultSweepResult SweepCancellation(
+        Func<SimWorld, CancellationToken, Task> scenario,
+        Func<SimWorld, Task> verifyCleanup,
+        ulong seed = 1,
+        int? maxAwaitPoints = null,
+        SimWorldOptions? baseOptions = null)
+        => SimFaultSweepRunner.SweepCancellation(scenario, verifyCleanup, seed, maxAwaitPoints, baseOptions);
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by cancelling its <see cref="CancellationToken"/> at every
+    /// await point <c>N = 1..M</c> and asserting synchronous <paramref name="verifyCleanup"/> invariants.
+    /// </summary>
+    public static SimFaultSweepResult SweepCancellation(
+        Func<SimWorld, CancellationToken, Task> scenario,
+        Action<SimWorld> verifyCleanup,
+        ulong seed = 1,
+        int? maxAwaitPoints = null,
+        SimWorldOptions? baseOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(verifyCleanup);
+        return SimFaultSweepRunner.SweepCancellation(
+            scenario,
+            sim =>
+            {
+                verifyCleanup(sim);
+                return Task.CompletedTask;
+            },
+            seed,
+            maxAwaitPoints,
+            baseOptions);
+    }
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
+    /// at every simulated await point <c>N = 1..M</c> and asserting <paramref name="verifyCleanup"/>
+    /// (plus no unobserved host task faults). On the first failure, replays with tracing enabled and throws
+    /// <see cref="SimFaultSweepFailureException"/> reporting the failing <c>N</c>, seed, and await site.
+    /// </summary>
+    public static SimFaultSweepResult SweepException(
+        Func<SimWorld, Task> scenario,
+        Func<Exception> exceptionFactory,
+        Func<SimWorld, Task> verifyCleanup,
+        ulong seed = 1,
+        int? maxAwaitPoints = null,
+        SimWorldOptions? baseOptions = null)
+        => SimFaultSweepRunner.SweepException(scenario, exceptionFactory, verifyCleanup, seed, maxAwaitPoints, baseOptions);
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
+    /// at every simulated await point <c>N = 1..M</c> and asserting synchronous <paramref name="verifyCleanup"/> invariants.
+    /// </summary>
+    public static SimFaultSweepResult SweepException(
+        Func<SimWorld, Task> scenario,
+        Func<Exception> exceptionFactory,
+        Action<SimWorld> verifyCleanup,
+        ulong seed = 1,
+        int? maxAwaitPoints = null,
+        SimWorldOptions? baseOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(verifyCleanup);
+        return SimFaultSweepRunner.SweepException(
+            scenario,
+            exceptionFactory,
+            sim =>
+            {
+                verifyCleanup(sim);
+                return Task.CompletedTask;
+            },
+            seed,
+            maxAwaitPoints,
+            baseOptions);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="scenario"/> across <paramref name="seedCount"/> sequential seeds with
+    /// the supplied <paramref name="schedule"/> (typically built or composed from <see cref="SimChaosProfiles"/>).
+    /// On the first failure, automatically replays with tracing enabled and throws <see cref="SimRunFailureException"/>.
+    /// </summary>
+    public static void ExploreWithSchedule(
+        int seedCount,
+        SimFaultSchedule schedule,
+        Func<SimWorld, SimFaultSchedule, Task> scenario,
+        ulong startSeed = 1,
+        SimWorldOptions? baseOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(scenario);
+        Explore(seedCount, sim => scenario(sim, schedule), startSeed, baseOptions);
+    }
+
+    /// <summary>
+    /// Automatically bisects and minimizes a failing <see cref="SimFaultSchedule"/> using delta debugging
+    /// (<c>ddmin</c>) to find a 1-minimal subset of fault actions that still reproduces the failure,
+    /// returning a <see cref="SimShrinkResult"/> with a formatted human-readable minimal repro timeline.
+    /// </summary>
+    public static SimShrinkResult ShrinkFaultSchedule(
+        ulong seed,
+        SimFaultSchedule schedule,
+        Func<SimWorld, SimFaultSchedule, Task> scenario,
+        Func<Exception, bool>? failurePredicate = null,
+        SimWorldOptions? baseOptions = null)
+        => SimFaultShrinker.Shrink(seed, schedule, scenario, failurePredicate, baseOptions);
+
+    /// <summary>
+    /// Explores <paramref name="seedCount"/> sequential seeds and returns the failing seed with the
+    /// fewest simulation steps (replayed with tracing enabled) as a <see cref="SimMinimalRepro"/>,
+    /// or <see langword="null"/> if all seeds pass.
+    /// </summary>
+    public static SimMinimalRepro? FindShortestFailure(
+        int seedCount,
+        Func<SimWorld, Task> scenario,
+        ulong startSeed = 1,
+        Func<Exception, bool>? failurePredicate = null,
+        SimWorldOptions? baseOptions = null)
+        => SimFaultShrinker.FindShortestFailure(seedCount, scenario, startSeed, failurePredicate, baseOptions);
 }

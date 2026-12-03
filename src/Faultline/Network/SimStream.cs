@@ -79,6 +79,11 @@ public sealed class SimStream : Stream
     {
         ObjectDisposedException.ThrowIf(_localClosed, this);
 
+        if (_engine.AwaitFaults.TryTakeInjectedException(_localHost, "SimStream.ReadAsync") is { } injected)
+        {
+            return ValueTask.FromException<int>(injected);
+        }
+
         if (TryReadImmediate(buffer.Span, out var bytesRead))
         {
             return new ValueTask<int>(bytesRead);
@@ -180,7 +185,7 @@ public sealed class SimStream : Stream
 
         var copy = buffer.ToArray();
         var delay = NextInOrderDelay(copy.Length);
-        _engine.ScheduleTimer(delay, _remoteHost, () => peer.DeliverChunk(copy));
+        _engine.ScheduleTimer(delay, _remoteHost, () => peer.DeliverChunk(copy), SimEventKind.Io);
     }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
@@ -202,7 +207,7 @@ public sealed class SimStream : Stream
         if (_peer is { } peer && !peer._localClosed)
         {
             var delay = NextInOrderDelay();
-            _engine.ScheduleTimer(delay, _remoteHost, () => peer.FaultSelf(resetError));
+            _engine.ScheduleTimer(delay, _remoteHost, () => peer.FaultSelf(resetError), SimEventKind.Io);
         }
     }
 
@@ -216,7 +221,7 @@ public sealed class SimStream : Stream
             if (_peer is { } peer && !peer._localClosed)
             {
                 var delay = NextInOrderDelay();
-                _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverClose);
+                _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverClose, SimEventKind.Io);
             }
 
             DrainWaiters();

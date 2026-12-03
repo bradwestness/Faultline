@@ -11,6 +11,8 @@ namespace Faultline.Rewriter
             string? directory = null;
             string? faultlineDll = null;
             string? assembliesArg = null;
+            string? preemptTypesArg = null;
+            var injectPreemptions = false;
             var files = new List<string>();
 
             for (var i = 0; i < args.Length; i++)
@@ -29,6 +31,12 @@ namespace Faultline.Rewriter
                     case "--file" when i + 1 < args.Length:
                         files.Add(args[++i]);
                         break;
+                    case "--preempt":
+                        injectPreemptions = true;
+                        break;
+                    case "--preempt-types" when i + 1 < args.Length:
+                        preemptTypesArg = args[++i];
+                        break;
                     default:
                         Console.Error.WriteLine($"Unknown or incomplete argument: {args[i]}");
                         PrintUsage();
@@ -43,6 +51,18 @@ namespace Faultline.Rewriter
                 return 2;
             }
 
+            var preemptTypes = string.IsNullOrWhiteSpace(preemptTypesArg)
+                ? null
+                : preemptTypesArg.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            var options = injectPreemptions || preemptTypes is { Length: > 0 }
+                ? new RewriteOptions
+                {
+                    InjectPreemptionPoints = injectPreemptions,
+                    PreemptionTypes = preemptTypes,
+                }
+                : null;
+
             var rewriter = new AssemblyRewriter();
             var results = new List<RewriteResult>();
 
@@ -52,12 +72,12 @@ namespace Faultline.Rewriter
                     ? null
                     : assembliesArg.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-                results.AddRange(rewriter.RewriteDirectory(directory, faultlineDll, includes));
+                results.AddRange(rewriter.RewriteDirectory(directory, faultlineDll, includes, options));
             }
 
             foreach (var file in files)
             {
-                results.Add(rewriter.RewriteFile(file, faultlineDll));
+                results.Add(rewriter.RewriteFile(file, faultlineDll, options));
             }
 
             foreach (var result in results)
@@ -67,9 +87,12 @@ namespace Faultline.Rewriter
                 {
                     Console.WriteLine($"[Faultline.Rewriter] Skipped {name} ({result.SkipReason})");
                 }
-                else if (result.RewrittenCallCount > 0)
+                else if (result.RewrittenCallCount > 0 || result.InjectedPreemptionCount > 0)
                 {
-                    Console.WriteLine($"[Faultline.Rewriter] Rewrote {result.RewrittenCallCount} call(s) in {name}");
+                    var preemptionSuffix = result.InjectedPreemptionCount > 0
+                        ? $", injected {result.InjectedPreemptionCount} preemption point(s)"
+                        : string.Empty;
+                    Console.WriteLine($"[Faultline.Rewriter] Rewrote {result.RewrittenCallCount} call(s){preemptionSuffix} in {name}");
                 }
             }
 
@@ -78,7 +101,7 @@ namespace Faultline.Rewriter
 
         private static void PrintUsage()
         {
-            Console.Error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>]");
+            Console.Error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>]");
         }
     }
 }

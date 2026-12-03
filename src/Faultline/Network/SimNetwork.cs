@@ -140,24 +140,32 @@ public sealed class SimNetwork
 
         var copy = ImmutableArray.Create(payload.Span);
         var delay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
-        _engine.ScheduleTimer(delay, targetHost, () =>
-        {
-            if (targetHost.IsRunning && targetSocket.IsOpen)
-            {
-                targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
-            }
-        });
-
-        if (ShouldDuplicatePacket(fromHost.Name, targetHostName))
-        {
-            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
-            _engine.ScheduleTimer(dupDelay, targetHost, () =>
+        _engine.ScheduleTimer(
+            delay,
+            targetHost,
+            () =>
             {
                 if (targetHost.IsRunning && targetSocket.IsOpen)
                 {
                     targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
                 }
-            });
+            },
+            SimEventKind.Io);
+
+        if (ShouldDuplicatePacket(fromHost.Name, targetHostName))
+        {
+            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
+            _engine.ScheduleTimer(
+                dupDelay,
+                targetHost,
+                () =>
+                {
+                    if (targetHost.IsRunning && targetSocket.IsOpen)
+                    {
+                        targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
+                    }
+                },
+                SimEventKind.Io);
         }
     }
 
@@ -209,7 +217,7 @@ public sealed class SimNetwork
 
         var resolvedHostName = ResolveTargetHostName(fromHost, targetHostName);
         var connectLatency = SampleLatency(fromHost.Name, resolvedHostName);
-        await _engine.DelayAsync(connectLatency, fromHost, cancellationToken);
+        await _engine.DelayAsync(connectLatency, fromHost, SimEventKind.Io, cancellationToken);
 
         if (IsBlocked(fromHost.Name, resolvedHostName) || IsBlocked(resolvedHostName, fromHost.Name))
         {

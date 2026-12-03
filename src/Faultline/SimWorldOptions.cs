@@ -38,6 +38,11 @@ public sealed record SimWorldOptions
     public long MaxSteps { get; init; } = 10_000_000;
 
     /// <summary>
+    /// Maximum re-entrant nesting depth for synchronous preemption points (<see cref="Sim.Yield"/>).
+    /// </summary>
+    public int MaxSyncPreemptionDepth { get; init; } = 16;
+
+    /// <summary>
     /// Strategy for selecting among simultaneously ready continuations.
     /// </summary>
     public SimSchedulingPolicy SchedulingPolicy { get; init; } = SimSchedulingPolicy.RandomInterleaving;

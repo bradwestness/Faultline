@@ -9,9 +9,11 @@
           Condition="'$(FaultlineRewriteEnabled)' == 'true' and Exists('$(FaultlineRewriterDll)') and Exists('$(TargetDir)Faultline.dll')">
     <PropertyGroup>
       <_FaultlineAssembliesArg Condition="'$(FaultlineRewriteAssemblies)' != ''">--assemblies "$(FaultlineRewriteAssemblies)"</_FaultlineAssembliesArg>
+      <_FaultlinePreemptArg Condition="'$(FaultlineInjectPreemptionPoints)' == 'true'">--preempt</_FaultlinePreemptArg>
+      <_FaultlinePreemptTypesArg Condition="'$(FaultlinePreemptionTypes)' != ''">--preempt-types "$(FaultlinePreemptionTypes)"</_FaultlinePreemptTypesArg>
     </PropertyGroup>
 
-    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg)"
+    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg) $(_FaultlinePreemptArg) $(_FaultlinePreemptTypesArg)"
           StandardOutputImportance="Normal" />
   </Target>
 </Project>

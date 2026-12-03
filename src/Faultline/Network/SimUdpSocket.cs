@@ -47,6 +47,11 @@ public sealed class SimUdpSocket : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimUdpSocket.ReceiveFromAsync") is { } injected)
+        {
+            return Task.FromException<SimDatagram>(injected);
+        }
+
         if (_inbox.TryDequeue(out var datagram))
         {
             return Task.FromResult(datagram);

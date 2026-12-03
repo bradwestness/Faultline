@@ -13,6 +13,7 @@ public static class SimTimerHooks
     {
         private int _generation;
         private bool _disposed;
+        private SimEventHandle? _pendingHandle;
 
         public bool Change(long dueTimeMs, long periodMs)
         {
@@ -20,6 +21,9 @@ public static class SimTimerHooks
             {
                 return false;
             }
+
+            engine.CancelScheduledEvent(_pendingHandle);
+            _pendingHandle = null;
 
             var gen = ++_generation;
             if (dueTimeMs == Timeout.Infinite)
@@ -40,11 +44,13 @@ public static class SimTimerHooks
         {
             _disposed = true;
             _generation++;
+            engine.CancelScheduledEvent(_pendingHandle);
+            _pendingHandle = null;
         }
 
         private void ScheduleNext(int gen, TimeSpan delay, long periodMs)
         {
-            engine.ScheduleTimer(delay, host, () =>
+            _pendingHandle = engine.ScheduleTimer(delay, host, () =>
             {
                 if (_disposed || _generation != gen)
                 {

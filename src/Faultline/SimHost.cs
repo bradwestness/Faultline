@@ -63,6 +63,10 @@ public sealed class SimHost : IDisposable
 
     public bool IsRunning { get; private set; }
 
+    public bool HasFaultedTask => _runningTask is { IsFaulted: true };
+
+    public Exception? FaultException => _runningTask?.Exception;
+
     public CancellationToken ShutdownToken => _shutdownCts.Token;
 
     public SimListener Listen(int port)

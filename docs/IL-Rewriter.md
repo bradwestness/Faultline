@@ -24,6 +24,23 @@
 | `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
 | `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, `Delete` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
 
+## Opt-In Synchronous Preemption Points
+
+By default, tasks only interleave at `await` boundaries. To expose races in lock-free `Volatile`/`Interlocked` state machines and `Monitor`/`Lock` acquisition order without modifying production code, opt in to injecting `Faultline.Sim.Yield()` before `Interlocked.*`, `Volatile.*`, `Monitor.Enter`/`TryEnter`/`Wait`/`Pulse*`, and `System.Threading.Lock.Enter`/`TryEnter`/`EnterScope`:
+
+```xml
+<!-- In your test .csproj -->
+<PropertyGroup>
+  <FaultlineRewriteAssemblies>MyProductionAssembly</FaultlineRewriteAssemblies>
+  <!-- Opt in per type (exact name, simple name, or Namespace.* wildcard) -->
+  <FaultlinePreemptionTypes>MyApp.LockFreeStateMachine;MyApp.State.*</FaultlinePreemptionTypes>
+  <!-- Or opt in for the entire rewritten assembly: -->
+  <!-- <FaultlineInjectPreemptionPoints>true</FaultlineInjectPreemptionPoints> -->
+</PropertyGroup>
+```
+
+From the CLI, pass `--preempt` or `--preempt-types "TypeA;Namespace.*"` to `dotnet fl rewrite`. For hand-placed preemption points in test helpers or custom code, call `Sim.Yield()` directly (it is a no-op outside a `SimWorld`).
+
 ## Idempotency & Pass-Through Safety
 
 - Rewritten assemblies are stamped with `[assembly: FaultlineRewrittenAttribute]`. Subsequent incremental builds automatically skip already-rewritten DLLs.

@@ -28,7 +28,11 @@ internal sealed class SimSynchronizationContext(SimEngine engine) : Synchronizat
     public override void Post(SendOrPostCallback d, object? state)
     {
         var host = SimContext.CurrentHost;
-        engine.EnqueueReady(host, () => d(state));
+        engine.EnqueueReady(host, () =>
+        {
+            engine.AwaitFaults.OnContinuationResuming(host, d, state);
+            d(state);
+        });
     }
 
     public override void Send(SendOrPostCallback d, object? state)

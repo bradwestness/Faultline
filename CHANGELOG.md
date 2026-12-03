@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Chaos & Fault-Injection Profiles:** Added `SimChaosProfiles` (`RollingRestarts`, `AsymmetricSplitBrain`, `ClockSkewStorm`, `DiskFullBurst`, `FsyncDelayBurst`), `SimFaultSchedule.Combine` / `ShiftBy`, `SimFaultAction.SetClockSkew` / `SetDiskFull` / `SetDiskLatency`, `SimRunner.ExploreWithSchedule`, and `SimDiskConfig.IsDiskFull` / `FsyncDelay` on `SimFileSystem`.
+- **Seed Shrinking & Minimal Repro Timelines:** Added `SimFaultAction`, `SimFaultSchedule`, `SimRunner.ShrinkFaultSchedule` (delta-debugging `ddmin` minimization of failing multi-host fault schedules), `SimRunner.FindShortestFailure` (fewest-step failing seed search), and `SimShrinkResult` / `SimMinimalRepro` with `FormatTimeline()` for human-readable minimal reproduction timelines.
+- **Opt-In Synchronous Preemption Points:** Added `Sim.Yield()` (zero-cost no-op outside a simulation) and `SimEngine` cooperative synchronous preemption (`SimWorldOptions.MaxSyncPreemptionDepth`, `SimEngine.SyncPreemptionCount`) honoring the active `SimSchedulingPolicy`, plus opt-in IL injection in `Faultline.Rewriter` (`RewriteOptions.InjectPreemptionPoints` / `PreemptionTypes`, CLI `--preempt` / `--preempt-types`, MSBuild `FaultlineInjectPreemptionPoints` / `FaultlinePreemptionTypes`) before `Interlocked`, `Volatile`, `Monitor`, and `System.Threading.Lock` calls to expose lock-free and check-then-act races between `await` boundaries.
+- **Cancellation & Exception Injection at Every Await:** Added `SimAwaitFaultController` (`SimEngine.AwaitFaults`, `SimFaultKind`) and `SimRunner.SweepCancellation` / `SimRunner.SweepException` (`SimFaultSweepResult`, `SimFaultSweepFailureException`) to deterministically cancel or throw a configured exception at every await point `N = 1..M`, verify cleanup invariants and check for unobserved host task faults (`SimHost.HasFaultedTask`), and report the first failing `N` with its seed, await site, and trace tail.
+- **Liveness & Bounded-Progress Assertions:** Added `SimWorld.AssertProgressAsync` (condition, `Task`, and `Task<T>` overloads) to assert progress within a virtual-time budget, `SimWorld.AssertProgressBeforeQuiescenceAsync` and `SimWorld.WaitForQuiescenceAsync` to detect quiescence with outstanding work even when idle timers remain scheduled, `SimWorld.PendingTimerCount` / `PendingIoCount` / `IsQuiescent`, and `SimLivenessException` carrying the reproduction seed, virtual time, step count, pending timer count, and trace tail.
+
 ## [0.3.2] - 2026-12-02
 
 ### Changed
@@ -55,6 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v0.3.2...HEAD
 [0.2.0]: https://github.com/bradwestness/Faultline/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bradwestness/Faultline/releases/tag/v0.1.0

@@ -3,6 +3,7 @@ using Faultline.Testing;
 
 namespace Faultline.Tests;
 
+[Collection("EnvVarTests")]
 public sealed class SimTestingAndTraceTests
 {
     [Theory]

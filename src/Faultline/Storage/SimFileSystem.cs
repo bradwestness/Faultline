@@ -16,6 +16,17 @@ public sealed class SimDiskConfig
     /// on <see cref="SimHost.Crash"/> instead of rolling back cleanly to the last flushed state.
     /// </summary>
     public double TornWriteProbability { get; set; }
+
+    /// <summary>
+    /// When <see langword="true"/>, write and flush operations fail with an <see cref="IOException"/>
+    /// simulating an out-of-space (<c>ENOSPC</c>) disk condition.
+    /// </summary>
+    public bool IsDiskFull { get; set; }
+
+    /// <summary>
+    /// Optional additional virtual delay applied to fsync/flush operations to simulate fsync stalls.
+    /// </summary>
+    public TimeSpan? FsyncDelay { get; set; }
 }
 
 /// <summary>
@@ -60,6 +71,7 @@ public sealed class SimFileSystem
     internal void WriteSnapshot(string path, byte[] data, bool flush)
     {
         var key = NormalizePath(path);
+        ThrowIfDiskFull(key);
         if (!_files.TryGetValue(key, out var file))
         {
             file = new VirtualFile();
@@ -85,6 +97,7 @@ public sealed class SimFileSystem
     internal void FlushSync(string path)
     {
         var key = NormalizePath(path);
+        ThrowIfDiskFull(key);
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
         {
             file.DurableBytes = file.BufferedBytes;
@@ -123,7 +136,8 @@ public sealed class SimFileSystem
         CancellationToken cancellationToken = default)
     {
         var key = NormalizePath(path);
-        await DelayDiskAsync(cancellationToken);
+        await DelayDiskAsync(cancellationToken, isFsync: flush);
+        ThrowIfDiskFull(key);
 
         var copy = data.ToArray();
         if (!_files.TryGetValue(key, out var file))
@@ -154,7 +168,8 @@ public sealed class SimFileSystem
         CancellationToken cancellationToken = default)
     {
         var key = NormalizePath(path);
-        await DelayDiskAsync(cancellationToken);
+        await DelayDiskAsync(cancellationToken, isFsync: flush);
+        ThrowIfDiskFull(key);
 
         if (!_files.TryGetValue(key, out var file))
         {
@@ -208,7 +223,8 @@ public sealed class SimFileSystem
     public async Task FlushAsync(string path, CancellationToken cancellationToken = default)
     {
         var key = NormalizePath(path);
-        await DelayDiskAsync(cancellationToken);
+        await DelayDiskAsync(cancellationToken, isFsync: true);
+        ThrowIfDiskFull(key);
 
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
         {
@@ -221,7 +237,8 @@ public sealed class SimFileSystem
 
     public async Task FlushAllAsync(CancellationToken cancellationToken = default)
     {
-        await DelayDiskAsync(cancellationToken);
+        await DelayDiskAsync(cancellationToken, isFsync: true);
+        ThrowIfDiskFull("*");
 
         foreach (var (key, file) in _files)
         {
@@ -293,13 +310,27 @@ public sealed class SimFileSystem
         }
     }
 
-    private Task DelayDiskAsync(CancellationToken cancellationToken)
+    private void ThrowIfDiskFull(string key)
+    {
+        if (Config.IsDiskFull)
+        {
+            _engine.RecordTrace(_host.Name, "fs", $"disk-full {key}");
+            throw new IOException($"No space left on simulated device for host '{_host.Name}' (path '{key}').");
+        }
+    }
+
+    private Task DelayDiskAsync(CancellationToken cancellationToken, bool isFsync = false)
     {
         var delay = Config.MinLatency >= Config.MaxLatency
             ? Config.MinLatency
             : _host.Random.NextTimeSpan(Config.MinLatency, Config.MaxLatency);
 
-        return _engine.DelayAsync(delay, _host, cancellationToken);
+        if (isFsync && Config.FsyncDelay is { } fsyncDelay && fsyncDelay > TimeSpan.Zero)
+        {
+            delay += fsyncDelay;
+        }
+
+        return _engine.DelayAsync(delay, _host, SimEventKind.Io, cancellationToken);
     }
 
     private static string NormalizePath(string path)
