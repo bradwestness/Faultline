@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
 ### Added
 - **xUnit-Free `Faultline.Testing.Core` Package:** Split framework-agnostic simulation runner types (`SimRunner`, `SimRunFailureException`, `SimChaosProfiles`, `SimFaultSchedule`, `SimFaultAction`, `SimShrinkResult`, `SimMinimalRepro`, `SimFaultSweepResult`, `SimFaultSweepFailureException`) into a zero-third-party-dependency `Faultline.Testing.Core` package (plus `SimSeeds.Range` / `SimSeeds.Rows` helpers) so xUnit v3, NUnit, MSTest, and TUnit projects avoid `xunit.extensibility.core` v2 `CS0433` collisions. `Faultline.Testing` remains 100% source- and binary-compatible via `[assembly: TypeForwardedTo(...)]` and continues to provide the xUnit v2 `[SimSeeds]` attribute.
 - **Fully Deterministic `Task.WaitAsync` (`SimTaskWaiter`) & Full `TimeProvider` Interception:** Replaced BCL `CancellationPromise` delegation with single-threaded `SimTaskWaiter` across all 10 `Task`/`Task<TResult>.WaitAsync` overloads (adding token-only `WaitAsync(CancellationToken)` and guaranteeing zero `RunContinuationsAsynchronously` / `ThreadPool` escapes on `net10.0` and `net11.0`). Added `TimeProvider` overloads for `Task.Delay`, `new CancellationTokenSource`, `new PeriodicTimer`, and `callvirt`-guarded `TimeProvider` instance methods (`GetUtcNow`, `GetLocalNow`, `GetTimestamp`, `GetElapsedTime`, `CreateTimer`) so pre-cached `TimeProvider.System` references use `SimClock`.
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Infinite `Task.Delay` & `CancelAfter`:** Fixed `SimEngine.DelayAsync` and `SimTimeHooks.CancelAfter`/`CreateCancellationTokenSource` to accept `Timeout.Infinite` / `Timeout.InfiniteTimeSpan` (parking until cancelled without scheduling a timer or throwing `ArgumentOutOfRangeException`, and cancelling any prior `CancelAfter` timer on reset).
+- **Hook Boundary Hardening:** Preserved inner `OperationCanceledException.CancellationToken` on canceled source tasks in `SimTaskWaiter`, clamped `SimEngine.ScheduleTimer` against `long` tick overflow on huge delays (e.g. `TimeSpan.MaxValue`), added synchronous null guards to `SimSchedulerHooks.StartNew`, lazily attached virtual state for pre-created `Stopwatch` instances in `SimStopwatchHooks`, validated negative `SimTimer` periods in `SimClock`, and added automated BCL metadata verification and differential parity suites across `net10.0` and `net11.0`.
 
 ## [1.2.0] - 2026-12-03
 
@@ -90,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/bradwestness/Faultline/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/bradwestness/Faultline/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/bradwestness/Faultline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bradwestness/Faultline/compare/v0.3.2...v1.0.0
