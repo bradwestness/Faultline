@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Faultline.Interception;
 
 /// <summary>
@@ -131,6 +133,36 @@ public static class SimSchedulerHooks
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken)
         => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
+
+    public static ConfiguredTaskAwaitable ConfigureAwait(Task task, bool continueOnCapturedContext)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+    }
+
+    public static ConfiguredTaskAwaitable ConfigureAwait(Task task, ConfigureAwaitOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ConfigureAwait(SimContext.IsSimulating ? (options | ConfigureAwaitOptions.ContinueOnCapturedContext) : options);
+    }
+
+    public static ConfiguredTaskAwaitable<TResult> ConfigureAwait<TResult>(Task<TResult> task, bool continueOnCapturedContext)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+    }
+
+    public static ConfiguredTaskAwaitable<TResult> ConfigureAwait<TResult>(Task<TResult> task, ConfigureAwaitOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ConfigureAwait(SimContext.IsSimulating ? (options | ConfigureAwaitOptions.ContinueOnCapturedContext) : options);
+    }
+
+    public static ConfiguredValueTaskAwaitable ConfigureAwait(in ValueTask task, bool continueOnCapturedContext)
+        => task.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
+
+    public static ConfiguredValueTaskAwaitable<TResult> ConfigureAwait<TResult>(in ValueTask<TResult> task, bool continueOnCapturedContext)
+        => task.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
 
     public static Task ForEachAsync<TSource>(
         IEnumerable<TSource> source,

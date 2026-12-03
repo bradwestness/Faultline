@@ -11,7 +11,9 @@ public sealed record RewriteRule(
     bool IsConstructor,
     bool IsInstanceMethod,
     string TargetType,
-    string TargetMethod);
+    string TargetMethod,
+    bool IsGenericDeclaringType = false,
+    bool IsValueTypeReceiver = false);
 
 public static class DefaultRewriteRules
 {
@@ -24,6 +26,8 @@ public static class DefaultRewriteRules
         Call("System.DateTimeOffset", "get_UtcNow", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetUtcNow"),
         Call("System.DateTimeOffset", "get_Now", [], "Faultline.Interception.SimTimeHooks", "GetDateTimeOffsetNow"),
         Call("System.Diagnostics.Stopwatch", "GetTimestamp", [], "Faultline.Interception.SimTimeHooks", "GetTimestamp"),
+        Call("System.Diagnostics.Stopwatch", "GetElapsedTime", ["System.Int64"], "Faultline.Interception.SimTimeHooks", "GetElapsedTime"),
+        Call("System.Diagnostics.Stopwatch", "GetElapsedTime", ["System.Int64", "System.Int64"], "Faultline.Interception.SimTimeHooks", "GetElapsedTime"),
         Call("System.Environment", "get_TickCount64", [], "Faultline.Interception.SimTimeHooks", "GetTickCount64"),
         Call("System.Environment", "get_TickCount", [], "Faultline.Interception.SimTimeHooks", "GetTickCount"),
         Call("System.TimeProvider", "get_System", [], "Faultline.Interception.SimTimeHooks", "GetSystemTimeProvider"),
@@ -34,6 +38,14 @@ public static class DefaultRewriteRules
         Call("System.Threading.Tasks.Task", "Delay", ["System.Int32", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
         Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "Delay"),
         Call("System.Threading.Tasks.Task", "Delay", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "Delay"),
+        InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        InstanceCall("System.Threading.Tasks.Task", "WaitAsync", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "WaitAsync", 1, ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        InstanceCall("System.Threading.SemaphoreSlim", "WaitAsync", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        InstanceCall("System.Threading.SemaphoreSlim", "WaitAsync", ["System.TimeSpan"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        InstanceCall("System.Threading.SemaphoreSlim", "WaitAsync", ["System.Int32", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
+        InstanceCall("System.Threading.SemaphoreSlim", "WaitAsync", ["System.TimeSpan", "System.Threading.CancellationToken"], "Faultline.Interception.SimTimeHooks", "WaitAsync"),
 
         // Randomness & GUIDs
         Call("System.Random", "get_Shared", [], "Faultline.Interception.SimRandomHooks", "GetSharedRandom"),
@@ -65,6 +77,12 @@ public static class DefaultRewriteRules
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IAsyncEnumerable`1<!!0>", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IAsyncEnumerable`1<!!0>", "System.Threading.CancellationToken", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
         GenericCall("System.Threading.Tasks.Parallel", "ForEachAsync", 1, ["System.Collections.Generic.IAsyncEnumerable`1<!!0>", "System.Threading.Tasks.ParallelOptions", "System.Func`3<!!0,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask>"], "Faultline.Interception.SimSchedulerHooks", "ForEachAsync"),
+        InstanceCall("System.Threading.Tasks.Task", "ConfigureAwait", ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        InstanceCall("System.Threading.Tasks.Task", "ConfigureAwait", ["System.Threading.Tasks.ConfigureAwaitOptions"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ConfigureAwait", 1, ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        GenericTypeInstanceCall("System.Threading.Tasks.Task`1", "ConfigureAwait", 1, ["System.Threading.Tasks.ConfigureAwaitOptions"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        ValueTypeInstanceCall("System.Threading.Tasks.ValueTask", "ConfigureAwait", ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        GenericTypeInstanceCall("System.Threading.Tasks.ValueTask`1", "ConfigureAwait", 1, ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait", isValueTypeReceiver: true),
 
         // Cancellation timers & System.Threading.Timer
         Ctor("System.Threading.CancellationTokenSource", ["System.Int32"], "Faultline.Interception.SimTimeHooks", "CreateCancellationTokenSource"),
@@ -226,6 +244,24 @@ public static class DefaultRewriteRules
         string targetType,
         string targetMethod)
         => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod);
+
+    private static RewriteRule ValueTypeInstanceCall(
+        string sourceType,
+        string sourceMethod,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, sourceMethod, paramTypes, GenericParameterCount: 0, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, IsValueTypeReceiver: true);
+
+    private static RewriteRule GenericTypeInstanceCall(
+        string sourceType,
+        string sourceMethod,
+        int genericParamCount,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod,
+        bool isValueTypeReceiver = false)
+        => new(sourceType, sourceMethod, paramTypes, genericParamCount, IsConstructor: false, IsInstanceMethod: true, targetType, targetMethod, IsGenericDeclaringType: true, IsValueTypeReceiver: isValueTypeReceiver);
 
     private static RewriteRule Ctor(
         string sourceType,

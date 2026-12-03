@@ -192,7 +192,7 @@ public sealed class AssemblyRewriter
                 ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");
 
             ImmutableArray<string> expectedTargetParams = rule.IsInstanceMethod
-                ? [rule.SourceType, .. rule.SourceParameterTypes]
+                ? [FormatReceiverType(rule), .. rule.SourceParameterTypes]
                 : rule.SourceParameterTypes;
 
             var targetMethod = FindMatchingMethod(targetType, rule.TargetMethod, expectedTargetParams, rule.GenericParameterCount)
@@ -283,7 +283,22 @@ public sealed class AssemblyRewriter
             }
             else if (instruction.Operand is IMethodDefOrRef methodRef)
             {
-                if (TryBuildKey(methodRef, isNewObj, out var key) && rules.TryGetValue(key, out var replacement))
+                if (!isNewObj
+                    && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
+                    && TryBuildGenericDeclaringKey(methodRef, genericDecl, out var genericKey)
+                    && rules.TryGetValue(genericKey, out var genericReplacement))
+                {
+                    if (instruction.OpCode == CilOpCodes.Callvirt)
+                    {
+                        instruction.OpCode = CilOpCodes.Call;
+                    }
+
+                    instruction.Operand = new MethodSpecification(
+                        genericReplacement,
+                        new GenericInstanceMethodSignature(genericDecl.TypeArguments));
+                    count++;
+                }
+                else if (TryBuildKey(methodRef, isNewObj, out var key) && rules.TryGetValue(key, out var replacement))
                 {
                     if (isNewObj || instruction.OpCode == CilOpCodes.Callvirt)
                     {
@@ -297,6 +312,36 @@ public sealed class AssemblyRewriter
         }
 
         return count;
+    }
+
+    private static string FormatReceiverType(RewriteRule rule)
+    {
+        var baseType = rule.IsGenericDeclaringType
+            ? $"{rule.SourceType}<{string.Join(",", Enumerable.Range(0, rule.GenericParameterCount).Select(i => $"!!{i}"))}>"
+            : rule.SourceType;
+
+        return rule.IsValueTypeReceiver ? $"{baseType}&" : baseType;
+    }
+
+    private static bool TryBuildGenericDeclaringKey(
+        IMethodDefOrRef methodRef,
+        GenericInstanceTypeSignature genericDecl,
+        out RuleKey key)
+    {
+        if (methodRef.Name is null || methodRef.Signature is null || genericDecl.GenericType is null)
+        {
+            key = default;
+            return false;
+        }
+
+        var paramKey = string.Join("|", methodRef.Signature.ParameterTypes.Select(DefaultRewriteRules.FormatTypeSignature));
+        key = new RuleKey(
+            genericDecl.GenericType.FullName,
+            methodRef.Name.Value,
+            paramKey,
+            genericDecl.TypeArguments.Count,
+            IsConstructor: false);
+        return true;
     }
 
     private static bool TryBuildKey(IMethodDefOrRef methodRef, bool isConstructor, out RuleKey key)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -99,5 +100,60 @@ public static class UnmodifiedPrimitives
         var read = await socket.ReceiveAsync(buffer, SocketFlags.None, cancellationToken);
         socket.Shutdown(SocketShutdown.Both);
         return Encoding.UTF8.GetString(buffer, 0, read);
+    }
+
+    public static async Task<(TimeSpan ElapsedSingle, TimeSpan ElapsedPair)> MeasureVirtualStopwatchAsync(TimeSpan delay)
+    {
+        var start = Stopwatch.GetTimestamp();
+        await Task.Delay(delay);
+        var end = Stopwatch.GetTimestamp();
+        return (Stopwatch.GetElapsedTime(start), Stopwatch.GetElapsedTime(start, end));
+    }
+
+    public static Task WaitTaskWithTimeoutAsync(Task target, TimeSpan timeout)
+        => target.WaitAsync(timeout);
+
+    public static Task<int> WaitGenericTaskWithTimeoutAsync(Task<int> target, TimeSpan timeout, CancellationToken ct)
+        => target.WaitAsync(timeout, ct);
+
+    public static Task<bool> WaitSemaphoreWithTimeoutAsync(SemaphoreSlim sem, TimeSpan timeout, CancellationToken ct)
+        => sem.WaitAsync(timeout, ct);
+
+    public static Task<bool> WaitSemaphoreWithMsTimeoutAsync(SemaphoreSlim sem, int millisecondsTimeout)
+        => sem.WaitAsync(millisecondsTimeout);
+
+    public static async Task<(bool HasSyncCtxAfterTask, bool HasSyncCtxAfterGenericTask, bool HasSyncCtxAfterValueTask, bool HasSyncCtxAfterGenericValueTask, string Result)>
+        RunConfigureAwaitFalseChainAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(false);
+        var s1 = SynchronizationContext.Current is not null;
+
+        var num = await GetNumberAsync().ConfigureAwait(false);
+        var s2 = SynchronizationContext.Current is not null;
+
+        await DelayValueTaskAsync().ConfigureAwait(false);
+        var s3 = SynchronizationContext.Current is not null;
+
+        var text = await GetTextValueTaskAsync(num).ConfigureAwait(false);
+        var s4 = SynchronizationContext.Current is not null;
+
+        return (s1, s2, s3, s4, text);
+    }
+
+    private static async Task<int> GetNumberAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(ConfigureAwaitOptions.None);
+        return 42;
+    }
+
+    private static async ValueTask DelayValueTaskAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<string> GetTextValueTaskAsync(int value)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(false);
+        return $"v={value}";
     }
 }

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Deterministic `Task.WaitAsync`, `SemaphoreSlim.WaitAsync`, `Stopwatch.GetElapsedTime`, and `ConfigureAwait(false)` Interception:** Added `SimTimeHooks` & `SimSchedulerHooks` overloads plus `Faultline.Rewriter` generic-declaring-type and value-type receiver support to transparently virtualize `Stopwatch.GetElapsedTime`, `Task`/`Task<T>.WaitAsync(TimeSpan[, CancellationToken])`, `SemaphoreSlim.WaitAsync(timeout[, CancellationToken])`, and `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>.ConfigureAwait(false)` (preserving `SimSynchronizationContext` during simulation so continuations never escape to the real `ThreadPool`).
 - **Deterministic `Parallel.ForEachAsync` Interception:** Added `SimSchedulerHooks.ForEachAsync` and `Faultline.Rewriter` rules covering all 6 `Parallel.ForEachAsync` overloads (`IEnumerable<TSource>` and `IAsyncEnumerable<TSource>` with default, `CancellationToken`, and `ParallelOptions`), honoring `MaxDegreeOfParallelism`, seeded worker interleaving, cancellation propagation, and first-exception sibling cancellation inside `SimEngine`.
 
 ### Changed

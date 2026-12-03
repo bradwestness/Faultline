@@ -8,15 +8,16 @@
 |---|---|
 | `DateTime.UtcNow`, `DateTime.Now`, `DateTime.Today` | `SimTimeHooks.GetUtcNow()` / `GetNow()` / `GetToday()` |
 | `DateTimeOffset.UtcNow`, `DateTimeOffset.Now` | `SimTimeHooks.GetDateTimeOffsetUtcNow()` / `GetDateTimeOffsetNow()` |
-| `Stopwatch.GetTimestamp()`, `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.GetTimestamp()` / `GetTickCount64()` / `GetTickCount()` |
+| `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.GetTimestamp()` / `GetElapsedTime(...)` / `GetTickCount64()` / `GetTickCount()` |
 | `TimeProvider.System` | `SimTimeHooks.GetSystemTimeProvider()` |
 | `new PeriodicTimer(TimeSpan)` | `SimTimeHooks.CreatePeriodicTimer(TimeSpan)` |
-| `Task.Delay(...)` (all overloads) | `SimTimeHooks.Delay(...)` |
+| `Task.Delay(...)` (all overloads), `Task.WaitAsync(TimeSpan[, CancellationToken])`, `SemaphoreSlim.WaitAsync(timeout[, CancellationToken])` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` |
 | `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
 | `Task.Factory.StartNew(...)` (sync & generic) | `SimSchedulerHooks.StartNew(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |
 | `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
+| `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
