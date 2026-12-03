@@ -18,6 +18,8 @@ public sealed class SimNetwork
     private readonly Dictionary<LinkKey, SimLinkConfig> _links = [];
     private readonly Dictionary<EndpointKey, SimListener> _listeners = [];
     private readonly Dictionary<EndpointKey, SimUdpSocket> _udpSockets = [];
+    private readonly Dictionary<IPAddress, List<SimUdpSocket>> _multicastGroups = [];
+    private readonly Dictionary<string, int> _nextEphemeralPort = new(StringComparer.Ordinal);
     private readonly HashSet<string> _isolatedHosts = new(StringComparer.Ordinal);
 
     internal SimNetwork(SimWorld world, SimEngine engine)
@@ -107,39 +109,140 @@ public sealed class SimNetwork
     public SimUdpSocket BindUdp(SimHost host, int port)
     {
         ArgumentNullException.ThrowIfNull(host);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(port, 0);
+        ArgumentOutOfRangeException.ThrowIfNegative(port);
 
-        var key = new EndpointKey(host.Name, port);
+        var boundPort = port == 0 ? AllocateEphemeralUdpPort(host.Name) : port;
+        var key = new EndpointKey(host.Name, boundPort);
         if (_udpSockets.ContainsKey(key))
         {
             throw new SocketException((int)SocketError.AddressAlreadyInUse);
         }
 
-        var socket = new SimUdpSocket(_engine, this, host, port);
+        var socket = new SimUdpSocket(_engine, this, host, boundPort);
         _udpSockets.Add(key, socket);
         host.TrackUdpSocket(socket);
         return socket;
     }
 
+    internal void JoinMulticastGroup(SimUdpSocket socket, IPAddress multicastAddress)
+    {
+        if (!IsMulticastAddress(multicastAddress))
+        {
+            throw new SocketException((int)SocketError.InvalidArgument);
+        }
+
+        if (!_multicastGroups.TryGetValue(multicastAddress, out var members))
+        {
+            members = [];
+            _multicastGroups.Add(multicastAddress, members);
+        }
+
+        if (!members.Contains(socket))
+        {
+            members.Add(socket);
+            _engine.RecordTrace(socket.HostName, "udp", $"join multicast {multicastAddress}:{socket.Port}");
+        }
+    }
+
+    internal void DropMulticastGroup(SimUdpSocket socket, IPAddress multicastAddress)
+    {
+        if (_multicastGroups.TryGetValue(multicastAddress, out var members))
+        {
+            if (members.Remove(socket))
+            {
+                _engine.RecordTrace(socket.HostName, "udp", $"drop multicast {multicastAddress}:{socket.Port}");
+            }
+
+            if (members.Count == 0)
+            {
+                _multicastGroups.Remove(multicastAddress);
+            }
+        }
+    }
+
     internal void SendDatagram(SimHost fromHost, int fromPort, string targetHostName, int targetPort, ReadOnlyMemory<byte> payload)
     {
-        if (IsBlocked(fromHost.Name, targetHostName) || ShouldDropPacket(fromHost.Name, targetHostName))
+        if (IPAddress.TryParse(targetHostName, out var parsedIp) && IsMulticastAddress(parsedIp))
+        {
+            SendMulticastDatagram(fromHost, fromPort, parsedIp, targetPort, payload);
+            return;
+        }
+
+        var resolvedTarget = ResolveTargetHostName(fromHost, targetHostName);
+        if (IsBlocked(fromHost.Name, resolvedTarget) || ShouldDropPacket(fromHost.Name, resolvedTarget))
         {
             return;
         }
 
-        if (!_world.Hosts.TryGetValue(targetHostName, out var targetHost) || !targetHost.IsRunning)
+        if (!_world.Hosts.TryGetValue(resolvedTarget, out var targetHost) || !targetHost.IsRunning)
         {
             return;
         }
 
-        if (!_udpSockets.TryGetValue(new EndpointKey(targetHostName, targetPort), out var targetSocket) || !targetSocket.IsOpen)
+        if (!_udpSockets.TryGetValue(new EndpointKey(resolvedTarget, targetPort), out var targetSocket) || !targetSocket.IsOpen)
         {
             return;
         }
 
+        ScheduleDatagramDelivery(fromHost, fromPort, targetHost, targetSocket, payload);
+    }
+
+    internal void UnbindUdp(SimUdpSocket socket)
+    {
+        _udpSockets.Remove(new EndpointKey(socket.HostName, socket.Port));
+        foreach (var members in _multicastGroups.Values)
+        {
+            members.Remove(socket);
+        }
+    }
+
+    private void SendMulticastDatagram(
+        SimHost fromHost,
+        int fromPort,
+        IPAddress multicastAddress,
+        int targetPort,
+        ReadOnlyMemory<byte> payload)
+    {
+        if (!_multicastGroups.TryGetValue(multicastAddress, out var members) || members.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var member in members.ToArray())
+        {
+            if (!member.IsOpen || member.Port != targetPort)
+            {
+                continue;
+            }
+
+            if (string.Equals(member.HostName, fromHost.Name, StringComparison.Ordinal) && !member.MulticastLoopback)
+            {
+                continue;
+            }
+
+            if (IsBlocked(fromHost.Name, member.HostName) || ShouldDropPacket(fromHost.Name, member.HostName))
+            {
+                continue;
+            }
+
+            if (!_world.Hosts.TryGetValue(member.HostName, out var targetHost) || !targetHost.IsRunning)
+            {
+                continue;
+            }
+
+            ScheduleDatagramDelivery(fromHost, fromPort, targetHost, member, payload);
+        }
+    }
+
+    private void ScheduleDatagramDelivery(
+        SimHost fromHost,
+        int fromPort,
+        SimHost targetHost,
+        SimUdpSocket targetSocket,
+        ReadOnlyMemory<byte> payload)
+    {
         var copy = ImmutableArray.Create(payload.Span);
-        var delay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
+        var delay = SampleDeliveryDelay(fromHost.Name, targetHost.Name, copy.Length);
         _engine.ScheduleTimer(
             delay,
             targetHost,
@@ -152,9 +255,9 @@ public sealed class SimNetwork
             },
             SimEventKind.Io);
 
-        if (ShouldDuplicatePacket(fromHost.Name, targetHostName))
+        if (ShouldDuplicatePacket(fromHost.Name, targetHost.Name))
         {
-            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHostName, copy.Length);
+            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHost.Name, copy.Length);
             _engine.ScheduleTimer(
                 dupDelay,
                 targetHost,
@@ -169,9 +272,35 @@ public sealed class SimNetwork
         }
     }
 
-    internal void UnbindUdp(SimUdpSocket socket)
+    private int AllocateEphemeralUdpPort(string hostName)
     {
-        _udpSockets.Remove(new EndpointKey(socket.HostName, socket.Port));
+        var next = _nextEphemeralPort.TryGetValue(hostName, out var current) ? current : 49152;
+        while (_udpSockets.ContainsKey(new EndpointKey(hostName, next)))
+        {
+            next++;
+        }
+
+        _nextEphemeralPort[hostName] = next + 1;
+        return next;
+    }
+
+    private static bool IsMulticastAddress(IPAddress address)
+    {
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            return address.IsIPv6Multicast;
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            if (address.TryWriteBytes(bytes, out var written) && written == 4)
+            {
+                return (bytes[0] & 0xF0) == 0xE0;
+            }
+        }
+
+        return false;
     }
 
     public bool IsBlocked(string fromHost, string toHost)

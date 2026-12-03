@@ -22,6 +22,7 @@
 | `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
 | `new HttpClient()`, `new SocketsHttpHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` |
 | `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
+| `UdpClient` (unicast, connected, `JoinMulticastGroup` / `DropMulticastGroup`) | `SimUdpHooks.*` (routed to `SimUdpSocket` & `SimNetwork` multicast) |
 | `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, `Delete` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
 
 ## Opt-In Synchronous Preemption Points

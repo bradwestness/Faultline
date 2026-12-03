@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net;
 
 namespace Faultline.Network;
 
@@ -27,9 +28,27 @@ public sealed class SimUdpSocket : IDisposable
 
     public string HostName => _host.Name;
 
+    public IPAddress Address => _host.Address;
+
     public int Port { get; }
 
     public bool IsOpen => !_disposed;
+
+    public bool MulticastLoopback { get; set; } = true;
+
+    public void JoinMulticastGroup(IPAddress multicastAddress)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(multicastAddress);
+        _network.JoinMulticastGroup(this, multicastAddress);
+    }
+
+    public void DropMulticastGroup(IPAddress multicastAddress)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(multicastAddress);
+        _network.DropMulticastGroup(this, multicastAddress);
+    }
 
     public ValueTask SendToAsync(
         string targetHostName,
