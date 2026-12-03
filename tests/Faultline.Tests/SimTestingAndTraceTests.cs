@@ -81,4 +81,26 @@ public sealed class SimTestingAndTraceTests
         Assert.Contains("event-3", formatted, StringComparison.Ordinal);
         Assert.Contains("event-5", formatted, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void FaultlineTestingCore_HasNoXunitDependencyAndProvidesSimSeedsHelpers()
+    {
+        var coreAssembly = typeof(SimRunner).Assembly;
+        Assert.Equal("Faultline.Testing.Core", coreAssembly.GetName().Name);
+        Assert.DoesNotContain(
+            coreAssembly.GetReferencedAssemblies(),
+            r => r.Name is not null && r.Name.StartsWith("xunit", StringComparison.OrdinalIgnoreCase));
+
+        // Faultline.Testing preserves binary compatibility via TypeForwardedTo.
+        var xunitTestingAssembly = typeof(SimSeedsAttribute).Assembly;
+        Assert.Equal("Faultline.Testing", xunitTestingAssembly.GetName().Name);
+        Assert.Equal(typeof(SimRunner), xunitTestingAssembly.GetType("Faultline.Testing.SimRunner", throwOnError: true));
+
+        // SimSeeds helpers for xUnit v3 / NUnit / MSTest / TUnit [MemberData].
+        Assert.Equal([10UL, 11UL, 12UL], SimSeeds.Range(count: 3, start: 10).ToArray());
+        Assert.Equal([1UL, 2UL], SimSeeds.Rows(count: 2, start: 1).Select(r => (ulong)r[0]).ToArray());
+        Assert.Equal([7UL, 42UL], SimSeeds.Rows(7UL, 42UL).Select(r => (ulong)r[0]).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => SimSeeds.Range(count: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SimSeeds.Rows(count: -1));
+    }
 }

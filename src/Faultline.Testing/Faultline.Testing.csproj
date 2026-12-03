@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.extensibility.core" />
-    <ProjectReference Include="..\Faultline\Faultline.csproj" />
+    <ProjectReference Include="..\Faultline.Testing.Core\Faultline.Testing.Core.csproj" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\assets\icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>

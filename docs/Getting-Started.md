@@ -2,6 +2,8 @@
 
 ## Running a Simulation
 
+> **Test framework compatibility:** Reference `Faultline.Testing.Core` in **xUnit v3**, **NUnit**, **MSTest**, or **TUnit** projects for the zero-dependency `SimRunner`, `SimChaosProfiles`, `SimFaultSchedule`, and `SimSeeds` helpers without pulling in xUnit v2. Existing **xUnit v2** projects can continue referencing `Faultline.Testing` (which includes `[SimSeeds]` and forwards all core types).
+
 Create a `SimWorld` with a fixed `ulong` seed and run your async scenario inside `world.Run(...)`:
 
 ```csharp

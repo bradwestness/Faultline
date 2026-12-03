@@ -7,6 +7,7 @@
     <Project Path="src/Faultline.Analyzers/Faultline.Analyzers.csproj" />
     <Project Path="src/Faultline.AspNetCore/Faultline.AspNetCore.csproj" />
     <Project Path="src/Faultline.Rewriter/Faultline.Rewriter.csproj" />
+    <Project Path="src/Faultline.Testing.Core/Faultline.Testing.Core.csproj" />
     <Project Path="src/Faultline.Testing/Faultline.Testing.csproj" />
     <Project Path="src/Faultline.Tool/Faultline.Tool.csproj" />
     <Project Path="src/Faultline/Faultline.csproj" />
