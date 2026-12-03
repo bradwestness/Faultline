@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Faultline.Interception;
+using Faultline.Testing;
 using Faultline.TestSubject;
 
 namespace Faultline.Tests;
@@ -41,6 +42,306 @@ public sealed class AsyncPrimitivesInterceptionTests
 
         sw.Stop();
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected instant virtual timeout, took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void UnmodifiedTaskWaitAsyncWithCachedSystemTimeProvider_UsesVirtualClock()
+    {
+        var cachedSystemTime = TimeProvider.System;
+        var sw = Stopwatch.StartNew();
+        var world = new SimWorld(seed: 105);
+
+        world.Run(async sim =>
+        {
+            var never = new TaskCompletionSource();
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                UnmodifiedPrimitives.WaitTaskWithTimeProviderAsync(never.Task, TimeSpan.FromMinutes(8), cachedSystemTime));
+            Assert.Equal(TimeSpan.FromMinutes(8), sim.Elapsed);
+
+            using var cts = new CancellationTokenSource();
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                UnmodifiedPrimitives.WaitTaskWithTimeProviderAndTokenAsync(never.Task, TimeSpan.FromMinutes(2), cachedSystemTime, cts.Token));
+            Assert.Equal(TimeSpan.FromMinutes(10), sim.Elapsed);
+
+            var neverGeneric = new TaskCompletionSource<int>();
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                UnmodifiedPrimitives.WaitGenericTaskWithTimeProviderAsync(neverGeneric.Task, TimeSpan.FromMinutes(4), cachedSystemTime));
+            Assert.Equal(TimeSpan.FromMinutes(14), sim.Elapsed);
+
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                UnmodifiedPrimitives.WaitGenericTaskWithTimeProviderAndTokenAsync(neverGeneric.Task, TimeSpan.FromMinutes(1), cachedSystemTime, cts.Token));
+            Assert.Equal(TimeSpan.FromMinutes(15), sim.Elapsed);
+
+            // Explicit SimClock continues to work directly without substitution.
+            var completed = await UnmodifiedPrimitives.WaitGenericTaskWithTimeProviderAsync(
+                Task.FromResult(99),
+                TimeSpan.FromSeconds(30),
+                sim.Clock);
+            Assert.Equal(99, completed);
+        });
+
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected instant virtual timeout, took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void UnmodifiedCancelAsync_RunsDeterministicallyOnSimulationThread()
+    {
+        var simThreadId = Environment.CurrentManagedThreadId;
+        var world = new SimWorld(seed: 106);
+
+        world.Run(async sim =>
+        {
+            using var cts = new CancellationTokenSource();
+            var callbackThreadId = -1;
+            using var reg = cts.Token.Register(() => callbackThreadId = Environment.CurrentManagedThreadId);
+            var waiterDone = new TaskCompletionSource();
+
+            sim.AddHost("waiter", async host =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.DelayAsync(TimeSpan.FromHours(1), cts.Token));
+                waiterDone.TrySetResult();
+            });
+
+            await sim.DelayAsync(TimeSpan.FromSeconds(5));
+
+            var cancelTask = UnmodifiedPrimitives.CancelCtsAsync(cts);
+            Assert.True(cts.IsCancellationRequested);
+            await cancelTask;
+
+            Assert.Equal(simThreadId, callbackThreadId);
+            await waiterDone.Task;
+            Assert.Equal(TimeSpan.FromSeconds(5), sim.Elapsed);
+
+            // Callback exceptions surface as a faulted Task matching BCL CancelAsync.
+            using var throwingCts = new CancellationTokenSource();
+            using var throwingReg = throwingCts.Token.Register(() => throw new InvalidOperationException("boom"));
+            await Assert.ThrowsAsync<AggregateException>(() => UnmodifiedPrimitives.CancelCtsAsync(throwingCts));
+
+            // Disposed CTS returns a faulted Task with ObjectDisposedException matching BCL CancelAsync.
+            var disposedCts = new CancellationTokenSource();
+            disposedCts.Dispose();
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => UnmodifiedPrimitives.CancelCtsAsync(disposedCts));
+        });
+    }
+
+    [Fact]
+    public void UnmodifiedSemaphoreSlimTokenOnlyAndParameterlessWaitAsync_StayOnSimulationThreadWithoutDeadlock()
+    {
+        var simThreadId = Environment.CurrentManagedThreadId;
+        var world = new SimWorld(seed: 107);
+
+        var trace = world.Run(async sim =>
+        {
+            using var sem = new SemaphoreSlim(initialCount: 0, maxCount: 2);
+            var events = new List<string>();
+            var observedThreads = new List<int>();
+
+            using var cts = new CancellationTokenSource();
+            var w1Done = new TaskCompletionSource();
+            var w2Done = new TaskCompletionSource();
+            var w3Done = new TaskCompletionSource();
+
+            // Two contended waiters with NO timers at all: must stay single-threaded and not deadlock.
+            sim.AddHost("w1", async _ =>
+            {
+                await UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, cts.Token);
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                events.Add("w1-acquired");
+                w1Done.TrySetResult();
+            });
+
+            sim.AddHost("w2", async _ =>
+            {
+                await UnmodifiedPrimitives.WaitSemaphoreAsync(sem);
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                events.Add("w2-acquired");
+                w2Done.TrySetResult();
+            });
+
+            // Third waiter that will be cancelled via CancelAsync while queued.
+            using var cancelMe = new CancellationTokenSource();
+            sim.AddHost("w3", async _ =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, cancelMe.Token));
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                events.Add("w3-cancelled");
+                w3Done.TrySetResult();
+            });
+
+            await sim.YieldAsync();
+            await sim.YieldAsync();
+
+            // Cancel w3 while queued; must not consume a semaphore slot.
+            await UnmodifiedPrimitives.CancelCtsAsync(cancelMe);
+            await w3Done.Task;
+
+            // Release both remaining waiters via rewritten Release(int).
+            var prev = UnmodifiedPrimitives.ReleaseSemaphoreCount(sem, 2);
+            Assert.Equal(0, prev);
+
+            await Task.WhenAll(w1Done.Task, w2Done.Task);
+            Assert.Equal(0, sem.CurrentCount);
+
+            // Rewritten single-slot Release() and unrewritten Release() both wake token-only waiters.
+            var w4Done = new TaskCompletionSource();
+            sim.AddHost("w4", async _ =>
+            {
+                await UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, CancellationToken.None);
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                events.Add("w4-acquired");
+                w4Done.TrySetResult();
+            });
+
+            await sim.YieldAsync();
+            Assert.Equal(0, UnmodifiedPrimitives.ReleaseSemaphore(sem));
+            await w4Done.Task;
+
+            var w5Done = new TaskCompletionSource();
+            sim.AddHost("w5", async _ =>
+            {
+                await UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, CancellationToken.None);
+                observedThreads.Add(Environment.CurrentManagedThreadId);
+                events.Add("w5-unrewritten-release");
+                w5Done.TrySetResult();
+            });
+
+            await sim.YieldAsync();
+            sem.Release(); // Intentionally unrewritten (in Faultline.Tests)
+            await w5Done.Task;
+
+            Assert.All(observedThreads, tid => Assert.Equal(simThreadId, tid));
+            return events;
+        });
+
+        Assert.Contains("w1-acquired", trace);
+        Assert.Contains("w2-acquired", trace);
+        Assert.Contains("w3-cancelled", trace);
+        Assert.Contains("w4-acquired", trace);
+        Assert.Contains("w5-unrewritten-release", trace);
+    }
+
+    [Fact]
+    public void SemaphoreSlimVirtualWait_HandlesZeroInfiniteInvalidAndCancelledEdgeCases()
+    {
+        var world = new SimWorld(seed: 108);
+
+        world.Run(async sim =>
+        {
+            using var sem = new SemaphoreSlim(initialCount: 0, maxCount: 1);
+
+            // Zero timeouts return false immediately when count is 0, true when available.
+            Assert.False(await UnmodifiedPrimitives.WaitSemaphoreWithMsTimeoutAsync(sem, 0));
+            Assert.False(await UnmodifiedPrimitives.WaitSemaphoreWithTimeoutAsync(sem, TimeSpan.Zero, CancellationToken.None));
+
+            Assert.Equal(0, UnmodifiedPrimitives.ReleaseSemaphore(sem));
+            Assert.True(await UnmodifiedPrimitives.WaitSemaphoreWithTimeoutAsync(sem, TimeSpan.Zero, CancellationToken.None));
+            Assert.Equal(0, sem.CurrentCount);
+
+            // Invalid negative timeouts throw ArgumentOutOfRangeException.
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => UnmodifiedPrimitives.WaitSemaphoreWithMsTimeoutAsync(sem, -2));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => UnmodifiedPrimitives.WaitSemaphoreWithTimeoutAsync(sem, TimeSpan.FromMilliseconds(-2), CancellationToken.None));
+
+            // Pre-cancelled token returns a canceled task without consuming slots.
+            using var preCancelled = new CancellationTokenSource();
+            await UnmodifiedPrimitives.CancelCtsAsync(preCancelled);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, preCancelled.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                UnmodifiedPrimitives.WaitSemaphoreWithTimeoutAsync(sem, TimeSpan.Zero, preCancelled.Token));
+
+            // Timeout.Infinite / Timeout.InfiniteTimeSpan wait deterministically until released.
+            sim.AddHost("releaser", async host =>
+            {
+                await host.DelayAsync(TimeSpan.FromSeconds(3));
+                UnmodifiedPrimitives.ReleaseSemaphore(sem);
+                await host.DelayAsync(TimeSpan.FromSeconds(2));
+                UnmodifiedPrimitives.ReleaseSemaphore(sem);
+            });
+
+            Assert.True(await UnmodifiedPrimitives.WaitSemaphoreWithMsTimeoutAsync(sem, Timeout.Infinite));
+            Assert.Equal(TimeSpan.FromSeconds(3), sim.Elapsed);
+
+            Assert.True(await UnmodifiedPrimitives.WaitSemaphoreWithTimeoutAsync(sem, Timeout.InfiniteTimeSpan, CancellationToken.None));
+            Assert.Equal(TimeSpan.FromSeconds(5), sim.Elapsed);
+
+            // Disposing a semaphore with a queued waiter does not crash simulation stepping.
+            var disposableSem = new SemaphoreSlim(0, 1);
+            _ = UnmodifiedPrimitives.WaitSemaphoreAsync(disposableSem);
+            disposableSem.Dispose();
+            await sim.YieldAsync();
+        });
+    }
+
+    [Fact]
+    public void SemaphoreSlimVirtualWait_DetectsDeadlockDeterministically()
+    {
+        var world = new SimWorld(seed: 109);
+
+        Assert.Throws<SimDeadlockException>(() =>
+            world.Run(async _ =>
+            {
+                using var sem = new SemaphoreSlim(0, 1);
+                await UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, CancellationToken.None);
+            }));
+    }
+
+    [Fact]
+    public void NewInterceptions_ReplayBitForBitDeterministically()
+    {
+        var cachedSystemTime = TimeProvider.System;
+
+        SimRunner.AssertDeterministic(seed: 777, async sim =>
+        {
+            using var sem = new SemaphoreSlim(initialCount: 0, maxCount: 2);
+            using var cts = new CancellationTokenSource();
+            var log = new List<string>();
+            var t1Done = new TaskCompletionSource();
+            var t2Done = new TaskCompletionSource();
+            var t3Done = new TaskCompletionSource();
+
+            sim.AddHost("h1", async _ =>
+            {
+                await UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, cts.Token);
+                log.Add($"h1@{sim.Elapsed.TotalMilliseconds}");
+                t1Done.TrySetResult();
+            });
+
+            sim.AddHost("h2", async host =>
+            {
+                var never = new TaskCompletionSource<int>();
+                try
+                {
+                    _ = await UnmodifiedPrimitives.WaitGenericTaskWithTimeProviderAndTokenAsync(
+                        never.Task,
+                        TimeSpan.FromSeconds(10),
+                        cachedSystemTime,
+                        cts.Token);
+                }
+                catch (TimeoutException)
+                {
+                    log.Add($"{host.Name}-timeout@{sim.Elapsed.TotalMilliseconds}");
+                    UnmodifiedPrimitives.ReleaseSemaphore(sem);
+                }
+
+                t2Done.TrySetResult();
+            });
+
+            sim.AddHost("h3", async _ =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    UnmodifiedPrimitives.WaitSemaphoreWithTokenAsync(sem, cts.Token));
+                log.Add($"h3-cancel@{sim.Elapsed.TotalMilliseconds}");
+                t3Done.TrySetResult();
+            });
+
+            await Task.WhenAll(t1Done.Task, t2Done.Task);
+            await UnmodifiedPrimitives.CancelCtsAsync(cts);
+            await t3Done.Task;
+
+            return string.Join("|", log);
+        });
     }
 
     [Fact]
@@ -102,14 +403,26 @@ public sealed class AsyncPrimitivesInterceptionTests
 
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1));
         await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), CancellationToken.None);
+        await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), TimeProvider.System);
+        await SimTimeHooks.WaitAsync(Task.CompletedTask, TimeSpan.FromSeconds(1), TimeProvider.System, CancellationToken.None);
         Assert.Equal(7, await SimTimeHooks.WaitAsync(Task.FromResult(7), TimeSpan.FromSeconds(1)));
         Assert.Equal(8, await SimTimeHooks.WaitAsync(Task.FromResult(8), TimeSpan.FromSeconds(1), CancellationToken.None));
+        Assert.Equal(12, await SimTimeHooks.WaitAsync(Task.FromResult(12), TimeSpan.FromSeconds(1), TimeProvider.System));
+        Assert.Equal(13, await SimTimeHooks.WaitAsync(Task.FromResult(13), TimeSpan.FromSeconds(1), TimeProvider.System, CancellationToken.None));
+
+        using var cts = new CancellationTokenSource();
+        await SimTimeHooks.CancelAsync(cts);
+        Assert.True(cts.IsCancellationRequested);
 
         using var sem = new SemaphoreSlim(1, 1);
+        await SimTimeHooks.WaitAsync(sem);
+        Assert.Equal(0, SimTimeHooks.Release(sem));
+        await SimTimeHooks.WaitAsync(sem, CancellationToken.None);
+        Assert.Equal(0, SimTimeHooks.Release(sem, 1));
         Assert.True(await SimTimeHooks.WaitAsync(sem, TimeSpan.FromSeconds(1)));
-        sem.Release();
+        SimTimeHooks.Release(sem);
         Assert.True(await SimTimeHooks.WaitAsync(sem, 1000));
-        sem.Release();
+        SimTimeHooks.Release(sem);
 
         await SimSchedulerHooks.ConfigureAwait(Task.CompletedTask, false);
         await SimSchedulerHooks.ConfigureAwait(Task.CompletedTask, ConfigureAwaitOptions.None);

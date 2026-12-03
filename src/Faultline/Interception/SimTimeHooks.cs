@@ -142,6 +142,26 @@ public static class SimTimeHooks
         cts.CancelAfter(delay);
     }
 
+    public static Task CancelAsync(CancellationTokenSource cts)
+    {
+        ArgumentNullException.ThrowIfNull(cts);
+
+        if (!SimContext.IsSimulating)
+        {
+            return cts.CancelAsync();
+        }
+
+        try
+        {
+            SimEngine.CompleteDeterministically(cts.Cancel);
+            return Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException(ex);
+        }
+    }
+
     public static Task WaitAsync(Task task, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(task);
@@ -156,6 +176,20 @@ public static class SimTimeHooks
         return SimContext.IsSimulating
             ? task.WaitAsync(timeout, GetSystemTimeProvider(), cancellationToken)
             : task.WaitAsync(timeout, cancellationToken);
+    }
+
+    public static Task WaitAsync(Task task, TimeSpan timeout, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider));
+    }
+
+    public static Task WaitAsync(Task task, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider), cancellationToken);
     }
 
     public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout)
@@ -174,104 +208,46 @@ public static class SimTimeHooks
             : task.WaitAsync(timeout, cancellationToken);
     }
 
+    public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider));
+    }
+
+    public static Task<TResult> WaitAsync<TResult>(Task<TResult> task, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return task.WaitAsync(timeout, ResolveTimeProvider(timeProvider), cancellationToken);
+    }
+
+    public static Task WaitAsync(SemaphoreSlim semaphore)
+        => SimSemaphoreCoordinator.WaitVoidAsync(semaphore, CancellationToken.None);
+
+    public static Task WaitAsync(SemaphoreSlim semaphore, CancellationToken cancellationToken)
+        => SimSemaphoreCoordinator.WaitVoidAsync(semaphore, cancellationToken);
+
     public static Task<bool> WaitAsync(SemaphoreSlim semaphore, int millisecondsTimeout)
-        => WaitAsync(semaphore, millisecondsTimeout, CancellationToken.None);
+        => SimSemaphoreCoordinator.WaitBoolAsync(semaphore, millisecondsTimeout, CancellationToken.None);
 
     public static Task<bool> WaitAsync(SemaphoreSlim semaphore, TimeSpan timeout)
-        => WaitAsync(semaphore, timeout, CancellationToken.None);
+        => SimSemaphoreCoordinator.WaitBoolAsync(semaphore, timeout, CancellationToken.None);
 
     public static Task<bool> WaitAsync(SemaphoreSlim semaphore, int millisecondsTimeout, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(semaphore);
-        if (!SimContext.IsSimulating || millisecondsTimeout is Timeout.Infinite or 0)
-        {
-            return semaphore.WaitAsync(millisecondsTimeout, cancellationToken);
-        }
-
-        return WaitSemaphoreVirtualAsync(semaphore, TimeSpan.FromMilliseconds(millisecondsTimeout), cancellationToken);
-    }
+        => SimSemaphoreCoordinator.WaitBoolAsync(semaphore, millisecondsTimeout, cancellationToken);
 
     public static Task<bool> WaitAsync(SemaphoreSlim semaphore, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(semaphore);
-        if (!SimContext.IsSimulating || timeout == Timeout.InfiniteTimeSpan || timeout == TimeSpan.Zero)
-        {
-            return semaphore.WaitAsync(timeout, cancellationToken);
-        }
+        => SimSemaphoreCoordinator.WaitBoolAsync(semaphore, timeout, cancellationToken);
 
-        return WaitSemaphoreVirtualAsync(semaphore, timeout, cancellationToken);
-    }
+    public static int Release(SemaphoreSlim semaphore)
+        => SimSemaphoreCoordinator.Release(semaphore, releaseCount: 1);
 
-    private static async Task<bool> WaitSemaphoreVirtualAsync(
-        SemaphoreSlim semaphore,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
-        cancellationToken.ThrowIfCancellationRequested();
+    public static int Release(SemaphoreSlim semaphore, int releaseCount)
+        => SimSemaphoreCoordinator.Release(semaphore, releaseCount);
 
-        if (semaphore.Wait(0, cancellationToken))
-        {
-            return true;
-        }
-
-        var engine = SimContext.CurrentEngine;
-        var scheduler = engine?.TaskScheduler ?? TaskScheduler.Current;
-        var acquiredTcs = new TaskCompletionSource();
-        var abandoned = false;
-
-        var waitTask = semaphore.WaitAsync(CancellationToken.None);
-        _ = waitTask.ContinueWith(
-            t =>
-            {
-                if (!t.IsCompletedSuccessfully)
-                {
-                    if (t.Exception is { } ex)
-                    {
-                        SimEngine.CompleteDeterministically(() => acquiredTcs.TrySetException(ex.GetBaseException()));
-                    }
-
-                    return;
-                }
-
-                if (abandoned)
-                {
-                    semaphore.Release();
-                    return;
-                }
-
-                SimEngine.CompleteDeterministically(() => acquiredTcs.TrySetResult());
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            scheduler);
-
-        try
-        {
-#pragma warning disable FE0502 // Implementing SemaphoreSlim.WaitAsync timeout shim; semaphore is not acquired until acquiredTcs completes
-            await acquiredTcs.Task.WaitAsync(timeout, GetSystemTimeProvider(), cancellationToken);
-#pragma warning restore FE0502
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            abandoned = true;
-            if (acquiredTcs.Task.IsCompletedSuccessfully)
-            {
-                semaphore.Release();
-            }
-
-            return false;
-        }
-        catch (OperationCanceledException)
-        {
-            abandoned = true;
-            if (acquiredTcs.Task.IsCompletedSuccessfully)
-            {
-                semaphore.Release();
-            }
-
-            throw;
-        }
-    }
+    private static TimeProvider ResolveTimeProvider(TimeProvider timeProvider)
+        => SimContext.IsSimulating && ReferenceEquals(timeProvider, TimeProvider.System)
+            ? GetSystemTimeProvider()
+            : timeProvider;
 }

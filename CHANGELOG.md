@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Deterministic `CancellationTokenSource.CancelAsync`, `Task.WaitAsync(..., TimeProvider)`, and All `SemaphoreSlim.WaitAsync` / `Release` Overloads:** Added `SimTimeHooks.CancelAsync`, `SimTimeHooks.WaitAsync` (`TimeProvider` overloads for `Task` and `Task<TResult>`, substituting cached `TimeProvider.System` references with `SimClock`), and a single-threaded `SimSemaphoreCoordinator` backing all 6 `SemaphoreSlim.WaitAsync` overloads (including parameterless `WaitAsync()` and token-only `WaitAsync(CancellationToken)`) plus `SemaphoreSlim.Release()` / `Release(int)` — eliminating `ThreadPool.UnsafeQueueUserWorkItem` escapes on semaphore release and cancellation, and updated `SimConnectionContext.DisposeAsync` to use `SimTimeHooks.CancelAsync`.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

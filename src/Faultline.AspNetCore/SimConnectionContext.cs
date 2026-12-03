@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using Faultline.Interception;
 using Faultline.Network;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Http.Features;
@@ -57,7 +58,7 @@ public sealed class SimConnectionContext : ConnectionContext
         _disposed = true;
         if (!_closedCts.IsCancellationRequested)
         {
-            await _closedCts.CancelAsync();
+            await SimTimeHooks.CancelAsync(_closedCts);
         }
 
         await _input.CompleteAsync();

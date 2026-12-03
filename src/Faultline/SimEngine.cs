@@ -19,6 +19,7 @@ public sealed class SimEngine
 
     private readonly SimWorldOptions _options;
     private readonly List<ReadyItem> _readyQueue = [];
+    private readonly List<Func<bool>> _pendingWaiterDrainers = [];
     private readonly PriorityQueue<TimedEvent, EventKey> _eventQueue = new();
     private readonly SimSynchronizationContext _syncContext;
     private readonly SimTaskScheduler _taskScheduler;
@@ -84,6 +85,11 @@ public sealed class SimEngine
     internal void EnqueueReady(SimHost? host, Action callback)
     {
         _readyQueue.Add(new ReadyItem(host, callback));
+    }
+
+    internal void RegisterWaiterDrainer(Func<bool> drainer)
+    {
+        _pendingWaiterDrainers.Add(drainer);
     }
 
     internal SimEventHandle? ScheduleTimer(
@@ -301,6 +307,8 @@ public sealed class SimEngine
                 StepCount);
         }
 
+        DrainPendingWaiters();
+
         if (_readyQueue.Count > 0)
         {
             var index = _options.SchedulingPolicy == SimSchedulingPolicy.RandomInterleaving && _readyQueue.Count > 1
@@ -312,6 +320,7 @@ public sealed class SimEngine
 
             StepCount++;
             ExecuteWithContext(item.Host, item.Callback);
+            DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
             return true;
         }
@@ -347,6 +356,7 @@ public sealed class SimEngine
 
             StepCount++;
             ExecuteWithContext(timedEvent.Host, timedEvent.Callback);
+            DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
             return true;
         }
@@ -399,11 +409,23 @@ public sealed class SimEngine
         try
         {
             ExecuteWithContext(item.Host, item.Callback);
+            DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
         }
         finally
         {
             _syncPreemptionDepth--;
+        }
+    }
+
+    private void DrainPendingWaiters()
+    {
+        for (var i = _pendingWaiterDrainers.Count - 1; i >= 0; i--)
+        {
+            if (!_pendingWaiterDrainers[i]())
+            {
+                _pendingWaiterDrainers.RemoveAt(i);
+            }
         }
     }
 

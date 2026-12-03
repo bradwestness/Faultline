@@ -11,8 +11,8 @@
 | `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.GetTimestamp()` / `GetElapsedTime(...)` / `GetTickCount64()` / `GetTickCount()` |
 | `TimeProvider.System` | `SimTimeHooks.GetSystemTimeProvider()` |
 | `new PeriodicTimer(TimeSpan)` | `SimTimeHooks.CreatePeriodicTimer(TimeSpan)` |
-| `Task.Delay(...)` (all overloads), `Task.WaitAsync(TimeSpan[, CancellationToken])`, `SemaphoreSlim.WaitAsync(timeout[, CancellationToken])` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` |
-| `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` |
+| `Task.Delay(...)` (all overloads), `Task.WaitAsync(TimeSpan[, TimeProvider][, CancellationToken])`, `SemaphoreSlim.WaitAsync(...)` (all 6 overloads) & `Release(...)` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` / `Release(...)` |
+| `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)`, `CancelAsync()` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` / `CancelAsync(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
 | `Task.Factory.StartNew(...)` (sync & generic) | `SimSchedulerHooks.StartNew(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |

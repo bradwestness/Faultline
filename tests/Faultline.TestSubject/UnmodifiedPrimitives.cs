@@ -113,14 +113,41 @@ public static class UnmodifiedPrimitives
     public static Task WaitTaskWithTimeoutAsync(Task target, TimeSpan timeout)
         => target.WaitAsync(timeout);
 
+    public static Task WaitTaskWithTimeProviderAsync(Task target, TimeSpan timeout, TimeProvider timeProvider)
+        => target.WaitAsync(timeout, timeProvider);
+
+    public static Task WaitTaskWithTimeProviderAndTokenAsync(Task target, TimeSpan timeout, TimeProvider timeProvider, CancellationToken ct)
+        => target.WaitAsync(timeout, timeProvider, ct);
+
     public static Task<int> WaitGenericTaskWithTimeoutAsync(Task<int> target, TimeSpan timeout, CancellationToken ct)
         => target.WaitAsync(timeout, ct);
+
+    public static Task<int> WaitGenericTaskWithTimeProviderAsync(Task<int> target, TimeSpan timeout, TimeProvider timeProvider)
+        => target.WaitAsync(timeout, timeProvider);
+
+    public static Task<int> WaitGenericTaskWithTimeProviderAndTokenAsync(Task<int> target, TimeSpan timeout, TimeProvider timeProvider, CancellationToken ct)
+        => target.WaitAsync(timeout, timeProvider, ct);
+
+    public static Task CancelCtsAsync(CancellationTokenSource cts)
+        => cts.CancelAsync();
+
+    public static Task WaitSemaphoreAsync(SemaphoreSlim sem)
+        => sem.WaitAsync();
+
+    public static Task WaitSemaphoreWithTokenAsync(SemaphoreSlim sem, CancellationToken ct)
+        => sem.WaitAsync(ct);
 
     public static Task<bool> WaitSemaphoreWithTimeoutAsync(SemaphoreSlim sem, TimeSpan timeout, CancellationToken ct)
         => sem.WaitAsync(timeout, ct);
 
     public static Task<bool> WaitSemaphoreWithMsTimeoutAsync(SemaphoreSlim sem, int millisecondsTimeout)
         => sem.WaitAsync(millisecondsTimeout);
+
+    public static int ReleaseSemaphore(SemaphoreSlim sem)
+        => sem.Release();
+
+    public static int ReleaseSemaphoreCount(SemaphoreSlim sem, int releaseCount)
+        => sem.Release(releaseCount);
 
     public static async Task<(bool HasSyncCtxAfterTask, bool HasSyncCtxAfterGenericTask, bool HasSyncCtxAfterValueTask, bool HasSyncCtxAfterGenericValueTask, string Result)>
         RunConfigureAwaitFalseChainAsync()
