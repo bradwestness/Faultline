@@ -6,12 +6,16 @@ using System.Text;
 namespace Faultline.Network;
 
 /// <summary>
-/// A 100% deterministic, single-threaded HTTP/1.1 <see cref="HttpMessageHandler"/> that executes
+/// A 100% deterministic, single-threaded HTTP/1.1 &amp; HTTP/2 (h2c) <see cref="HttpMessageHandler"/> that executes
 /// requests directly over <see cref="SimNetwork"/> and <see cref="SimStream"/> without spawning
 /// background <see cref="ThreadPool"/> connection-pool threads or real wall-clock timers.
 /// </summary>
 public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = null) : HttpMessageHandler
 {
+    private readonly record struct Http2PoolKey(string CallerHost, string TargetHost, int TargetPort);
+
+    private readonly Dictionary<Http2PoolKey, Task<SimHttp2ClientConnection>> _http2Connections = [];
+
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
@@ -27,8 +31,88 @@ public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = 
                 "Cannot send a simulated HTTP request outside a SimHost. Run the client inside sim.AddHost(...).");
 
         var tcs = new TaskCompletionSource<HttpResponseMessage>();
-        _ = ExecuteSendAsync(caller, request, request.RequestUri, tcs, cancellationToken);
+        if (request.Version.Major >= 2)
+        {
+            _ = ExecuteSendHttp2Async(caller, request, request.RequestUri, tcs, cancellationToken);
+        }
+        else
+        {
+            _ = ExecuteSendAsync(caller, request, request.RequestUri, tcs, cancellationToken);
+        }
+
         return tcs.Task;
+    }
+
+    private async Task ExecuteSendHttp2Async(
+        SimHost caller,
+        HttpRequestMessage request,
+        Uri uri,
+        TaskCompletionSource<HttpResponseMessage> tcs,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var conn = await GetOrConnectHttp2Async(caller, uri, cancellationToken);
+            var response = await conn.SendAsync(request, uri, cancellationToken);
+            SimEngine.CompleteDeterministically(() => tcs.TrySetResult(response));
+        }
+        catch (OperationCanceledException oce)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
+        }
+        catch (SocketException ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(new HttpRequestException(ex.Message, ex)));
+        }
+        catch (IOException ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(new HttpRequestException(ex.Message, ex)));
+        }
+        catch (Exception ex)
+        {
+            SimEngine.CompleteDeterministically(() => tcs.TrySetException(ex));
+        }
+    }
+
+    private async Task<SimHttp2ClientConnection> GetOrConnectHttp2Async(
+        SimHost caller,
+        Uri uri,
+        CancellationToken cancellationToken)
+    {
+        var key = new Http2PoolKey(caller.Name, uri.Host, uri.Port);
+        if (!_http2Connections.TryGetValue(key, out var connTask) || connTask.IsFaulted || connTask.IsCanceled)
+        {
+            connTask = SimHttp2ClientConnection.ConnectAsync(world, caller, uri.Host, uri.Port, cancellationToken);
+            _http2Connections[key] = connTask;
+        }
+
+        var conn = await connTask;
+        if (!conn.IsOpen)
+        {
+            connTask = SimHttp2ClientConnection.ConnectAsync(world, caller, uri.Host, uri.Port, cancellationToken);
+            _http2Connections[key] = connTask;
+            conn = await connTask;
+        }
+
+        return conn;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            foreach (var connTask in _http2Connections.Values)
+            {
+                if (connTask.IsCompletedSuccessfully)
+                {
+                    connTask.Result.Dispose();
+                }
+            }
+
+            _http2Connections.Clear();
+        }
+
+        base.Dispose(disposing);
     }
 
     private async Task ExecuteSendAsync(
