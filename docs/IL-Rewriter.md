@@ -8,24 +8,46 @@
 |---|---|
 | `DateTime.UtcNow`, `DateTime.Now`, `DateTime.Today` | `SimTimeHooks.GetUtcNow()` / `GetNow()` / `GetToday()` |
 | `DateTimeOffset.UtcNow`, `DateTimeOffset.Now` | `SimTimeHooks.GetDateTimeOffsetUtcNow()` / `GetDateTimeOffsetNow()` |
-| `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.GetTimestamp()` / `GetElapsedTime(...)` / `GetTickCount64()` / `GetTickCount()` |
-| `TimeProvider.System` | `SimTimeHooks.GetSystemTimeProvider()` |
-| `new PeriodicTimer(TimeSpan)` | `SimTimeHooks.CreatePeriodicTimer(TimeSpan)` |
-| `Task.Delay(...)` (all overloads), `Task.WaitAsync(TimeSpan[, TimeProvider][, CancellationToken])`, `SemaphoreSlim.WaitAsync(...)` (all 6 overloads) & `Release(...)` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` / `Release(...)` |
-| `new CancellationTokenSource(TimeSpan / int)`, `CancelAfter(...)`, `CancelAsync()` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` / `CancelAsync(...)` |
+| `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Stopwatch.StartNew()`, `new Stopwatch()` (`Start`/`Stop`/`Reset`/`Restart`/`Elapsed*`), `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.*` / `SimStopwatchHooks.*` |
+| `TimeProvider.System` & cached `TimeProvider.System` instance calls (`GetUtcNow`, `GetLocalNow`, `GetTimestamp`, `GetElapsedTime`, `CreateTimer`) | `SimTimeHooks.GetSystemTimeProvider()` / `SimTimeHooks.*(TimeProvider, ...)` |
+| `new PeriodicTimer(TimeSpan[, TimeProvider])` | `SimTimeHooks.CreatePeriodicTimer(...)` |
+| `Task.Delay(...)` (all overloads, including `Timeout.Infinite` / `Timeout.InfiniteTimeSpan` & `TimeProvider`), `Task.WaitAsync(...)` (all 10 overloads), `SemaphoreSlim.WaitAsync(...)` (all 6 overloads) & `Release(...)` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` / `Release(...)` |
+| `new CancellationTokenSource(TimeSpan / int[, TimeProvider])`, `CancelAfter(...)`, `CancelAsync()` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` / `CancelAsync(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
-| `Task.Factory.StartNew(...)` (sync & generic) | `SimSchedulerHooks.StartNew(...)` |
-| `ThreadPool.QueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` |
+| `Task.Factory.StartNew(...)` (sync, state, options, scheduler, generic) | `SimSchedulerHooks.StartNew(...)` |
+| `Task.ContinueWith(...)` & `Task<T>.ContinueWith(...)` (action, func, generic, options, scheduler) | `SimContinuationHooks.ContinueWith(...)` |
+| `ThreadPool.QueueUserWorkItem(...)` (including generic `<TState>`) & `UnsafeQueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` / `UnsafeQueueUserWorkItem(...)` |
 | `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
-| `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
+| `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>`/`IAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
+| `ChannelReader<T>.ReadAllAsync(CancellationToken)` & `Task.WhenEach(...)` | `SimChannelHooks.ReadAllAsync(...)` / `WhenEach(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
 | `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
-| `new HttpClient()`, `new SocketsHttpHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` |
-| `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
+| `new HttpClient()`, `new SocketsHttpHandler()`, `new HttpClientHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` / `CreateHttpClientHandler()` |
+| `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` (including `AddressFamily` overloads) | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
 | `UdpClient` (unicast, connected, `JoinMulticastGroup` / `DropMulticastGroup`) | `SimUdpHooks.*` (routed to `SimUdpSocket` & `SimNetwork` multicast) |
-| `File.ReadAllBytesAsync`, `WriteAllBytesAsync`, `ReadAllTextAsync`, `WriteAllTextAsync`, `Exists`, `Delete` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
+| `File.ReadAllBytesAsync`, `WriteAllBytesAsync` (including `ReadOnlyMemory<byte>`), `ReadAllTextAsync`, `WriteAllTextAsync`, `ReadAllLinesAsync`, `WriteAllLinesAsync`, `AppendAllTextAsync`, `AppendAllLinesAsync`, `Exists`, `Delete`, `Open*`, `Create`, `new FileStream(...)` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
+
+## Rewriting Third-Party / Vendor Assemblies
+
+By default, `Faultline.Rewriter` only rewrites assemblies explicitly listed in `<FaultlineRewriteAssemblies>`. Third-party NuGet libraries that read wall-clock time directly (for example, `ZiggyCreatures.FusionCache` calling `DateTimeOffset.UtcNow` inside `IsLogicallyExpired`, or retry/circuit-breaker libraries calling `Stopwatch.GetTimestamp`) will continue reading real OS time unless you include their assembly name in `<FaultlineRewriteAssemblies>`:
+
+```xml
+<!-- In your test .csproj -->
+<PropertyGroup>
+  <FaultlineRewriteAssemblies>MyProductionAssembly;ZiggyCreatures.FusionCache</FaultlineRewriteAssemblies>
+</PropertyGroup>
+```
+
+To discover which referenced/vendor DLLs in your test output directory read wall-clock time or timers, run `dotnet fl audit` with `--assemblies` pointing at your build output directory (or inspect an individual DLL with `dotnet fl inspect`):
+
+```bash
+dotnet fl audit ./src --assemblies ./tests/MyApp.Tests/bin/Debug/net10.0
+dotnet fl inspect ./tests/MyApp.Tests/bin/Debug/net10.0/ZiggyCreatures.FusionCache.dll
+```
+
+Any non-rewritten vendor assembly calling `DateTime`, `DateTimeOffset`, `Stopwatch`, `TimeProvider`, `Task.Delay`, `PeriodicTimer`, `Timer`, or `CancellationTokenSource` timers is flagged with an advisory hint showing the exact assembly name to add to `<FaultlineRewriteAssemblies>`.
 
 ## Opt-In Synchronous Preemption Points
 

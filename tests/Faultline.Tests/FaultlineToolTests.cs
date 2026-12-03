@@ -131,4 +131,90 @@ public sealed class FaultlineToolTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void AuditCommand_WithAssembliesDirectory_ReportsVendorWallTimeHintsAndSkipsRewritten()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-vendor-audit-{Guid.NewGuid():N}");
+        var srcDir = Path.Combine(tempDir, "src");
+        var binDir = Path.Combine(tempDir, "bin");
+        Directory.CreateDirectory(srcDir);
+        Directory.CreateDirectory(binDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(srcDir, "Clean.cs"), "public sealed class Clean { }");
+
+            const string vendorSource = """
+                using System;
+                using System.Threading;
+                using System.Threading.Tasks;
+                public static class FakeVendorCache
+                {
+                    public static bool IsLogicallyExpired(DateTimeOffset expiresAt) => DateTimeOffset.UtcNow >= expiresAt;
+                    public static Task<int> JoinAsync(Task<int> t, CancellationToken ct) => t.WaitAsync(ct);
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var vendorComp = CSharpCompilation.Create(
+                "VendorCacheLib",
+                [CSharpSyntaxTree.ParseText(vendorSource)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var vendorDll = Path.Combine(binDir, "VendorCacheLib.dll");
+            Assert.True(vendorComp.Emit(vendorDll).Success);
+
+            // Also place a non-PE dummy .dll and an excluded System.*.dll to verify graceful filtering.
+            File.WriteAllBytes(Path.Combine(binDir, "NativeStub.dll"), [0xDE, 0xAD, 0xBE, 0xEF]);
+            File.Copy(vendorDll, Path.Combine(binDir, "System.FakeExcluded.dll"));
+
+            // InspectCommand also detects generic declaring type calls like Task<int>.WaitAsync(CancellationToken).
+            using var inspectOut = new StringWriter();
+            using var inspectErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["inspect", vendorDll], inspectOut, inspectErr));
+            Assert.Contains("System.Threading.Tasks.Task`1.WaitAsync => Faultline.Interception.SimTimeHooks.WaitAsync", inspectOut.ToString(), StringComparison.Ordinal);
+
+            // Audit with --assemblies reports VendorCacheLib in both text and json while keeping exit code 0 for clean source.
+            using var textOut = new StringWriter();
+            using var textErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["audit", srcDir, "--assemblies", binDir], textOut, textErr));
+            var textReport = textOut.ToString();
+            Assert.Contains("VendorCacheLib.dll", textReport, StringComparison.Ordinal);
+            Assert.Contains("System.DateTimeOffset.get_UtcNow", textReport, StringComparison.Ordinal);
+            Assert.Contains("<FaultlineRewriteAssemblies>", textReport, StringComparison.Ordinal);
+            Assert.DoesNotContain("System.FakeExcluded.dll", textReport, StringComparison.Ordinal);
+
+            using var jsonOut = new StringWriter();
+            using var jsonErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["audit", srcDir, "--format", "json", "--assemblies", binDir], jsonOut, jsonErr));
+            Assert.Contains("\"AssemblyName\":\"VendorCacheLib\"", jsonOut.ToString(), StringComparison.Ordinal);
+
+            // Nonexistent assemblies directory returns exit code 2.
+            using var missingOut = new StringWriter();
+            using var missingErr = new StringWriter();
+            Assert.Equal(2, FaultlineCli.Run(["audit", srcDir, "--assemblies", Path.Combine(tempDir, "missing")], missingOut, missingErr));
+
+            // Once rewritten, VendorCacheLib is no longer flagged as a wall-time vendor hint.
+            var rewriter = new Faultline.Rewriter.AssemblyRewriter();
+            var faultlineDll = typeof(SimWorld).Assembly.Location;
+            var rewriteResult = rewriter.RewriteFile(vendorDll, faultlineDll);
+            Assert.False(rewriteResult.Skipped);
+            Assert.True(rewriteResult.RewrittenCallCount >= 2);
+
+            using var afterOut = new StringWriter();
+            using var afterErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["audit", srcDir, "--assemblies", binDir], afterOut, afterErr));
+            Assert.DoesNotContain("VendorCacheLib.dll", afterOut.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

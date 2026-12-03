@@ -1,11 +1,35 @@
+using System.Collections.Immutable;
 using AsmResolver.DotNet;
+using AsmResolver.DotNet.Signatures;
 using AsmResolver.PE.DotNet.Cil;
 using Faultline.Rewriter;
 
 namespace Faultline.Tool;
 
+public sealed record InspectMatch(string Caller, RewriteRule Rule);
+
+public sealed record VendorAssemblyHint(
+    string AssemblyName,
+    string FileName,
+    int WallTimeCallCount,
+    ImmutableArray<string> DistinctApis);
+
 public static class InspectCommand
 {
+    private const string RewrittenAttributeFullName = "Faultline.Interception.FaultlineRewrittenAttribute";
+
+    private static readonly ImmutableArray<string> ExcludedPrefixes =
+    [
+        "System.",
+        "Microsoft.",
+        "Faultline",
+        "AsmResolver",
+        "xunit",
+        "testhost",
+        "mscorlib",
+        "netstandard",
+    ];
+
     public static int Execute(string assemblyPath, TextWriter output, TextWriter error)
     {
         if (!File.Exists(assemblyPath))
@@ -14,10 +38,78 @@ public static class InspectCommand
             return 2;
         }
 
-        var module = ModuleDefinition.FromFile(assemblyPath);
-        var ruleMap = BuildRuleMap();
-        var matches = new List<string>();
+        var matches = ScanAssembly(assemblyPath, out _);
+        output.WriteLine($"Faultline Inspect: {Path.GetFileName(assemblyPath)} ({matches.Count} interceptable call site(s))");
+        foreach (var match in matches)
+        {
+            output.WriteLine($"  {match.Caller} -> {match.Rule.SourceType}.{match.Rule.SourceMethod} => {match.Rule.TargetType}.{match.Rule.TargetMethod}");
+        }
 
+        return 0;
+    }
+
+    public static ImmutableArray<VendorAssemblyHint> ScanVendorAssemblies(string directoryPath)
+    {
+        var ruleMap = BuildRuleMap();
+        var hints = new List<VendorAssemblyHint>();
+
+        foreach (var dllPath in Directory.EnumerateFiles(directoryPath, "*.dll", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            var fileName = Path.GetFileName(dllPath);
+            var assemblyName = Path.GetFileNameWithoutExtension(dllPath);
+            if (IsExcludedByDefault(assemblyName))
+            {
+                continue;
+            }
+
+            List<InspectMatch> matches;
+            bool alreadyRewritten;
+            try
+            {
+                matches = ScanAssemblyCore(dllPath, ruleMap, out alreadyRewritten);
+            }
+            catch (BadImageFormatException)
+            {
+                continue;
+            }
+
+            if (alreadyRewritten)
+            {
+                continue;
+            }
+
+            var wallTimeMatches = matches.Where(m => IsWallTimeRule(m.Rule)).ToList();
+            if (wallTimeMatches.Count == 0)
+            {
+                continue;
+            }
+
+            var distinctApis = wallTimeMatches
+                .Select(m => $"{m.Rule.SourceType}.{m.Rule.SourceMethod}")
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(s => s, StringComparer.Ordinal)
+                .ToImmutableArray();
+
+            hints.Add(new VendorAssemblyHint(assemblyName, fileName, wallTimeMatches.Count, distinctApis));
+        }
+
+        return [.. hints];
+    }
+
+    internal static List<InspectMatch> ScanAssembly(string assemblyPath, out bool alreadyRewritten)
+        => ScanAssemblyCore(assemblyPath, BuildRuleMap(), out alreadyRewritten);
+
+    private static List<InspectMatch> ScanAssemblyCore(
+        string assemblyPath,
+        Dictionary<string, RewriteRule> ruleMap,
+        out bool alreadyRewritten)
+    {
+        var module = ModuleDefinition.FromFile(assemblyPath);
+        alreadyRewritten = module.Assembly?.CustomAttributes.Any(
+            attr => attr.Constructor?.DeclaringType?.FullName == RewrittenAttributeFullName) == true;
+
+        var matches = new List<InspectMatch>();
         foreach (var type in module.GetAllTypes())
         {
             foreach (var method in type.Methods)
@@ -31,19 +123,31 @@ public static class InspectCommand
                 {
                     if (TryMatch(instruction, ruleMap, out var rule) && rule is not null)
                     {
-                        matches.Add($"  {type.FullName}.{method.Name} -> {rule.SourceType}.{rule.SourceMethod} => {rule.TargetType}.{rule.TargetMethod}");
+                        matches.Add(new InspectMatch($"{type.FullName}.{method.Name}", rule));
                     }
                 }
             }
         }
 
-        output.WriteLine($"Faultline Inspect: {Path.GetFileName(assemblyPath)} ({matches.Count} interceptable call site(s))");
-        foreach (var line in matches)
+        return matches;
+    }
+
+    private static bool IsWallTimeRule(RewriteRule rule)
+        => rule.TargetType is "Faultline.Interception.SimTimeHooks"
+            or "Faultline.Interception.SimStopwatchHooks"
+            or "Faultline.Interception.SimTimerHooks";
+
+    private static bool IsExcludedByDefault(string assemblyName)
+    {
+        foreach (var prefix in ExcludedPrefixes)
         {
-            output.WriteLine(line);
+            if (assemblyName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
-        return 0;
+        return false;
     }
 
     private static Dictionary<string, RewriteRule> BuildRuleMap()
@@ -60,30 +164,59 @@ public static class InspectCommand
 
     private static bool TryMatch(CilInstruction instruction, Dictionary<string, RewriteRule> rules, out RewriteRule? matched)
     {
+        matched = null;
         var isNewObj = instruction.OpCode == CilOpCodes.Newobj;
         var isCall = instruction.OpCode == CilOpCodes.Call || instruction.OpCode == CilOpCodes.Callvirt;
         if (!isCall && !isNewObj)
         {
-            matched = null;
             return false;
         }
 
-        IMethodDefOrRef? methodRef = instruction.Operand switch
+        var methodGenericArity = 0;
+        IMethodDefOrRef? methodRef;
+        if (instruction.Operand is MethodSpecification { Method: { } genericBase } spec)
         {
-            MethodSpecification spec => spec.Method,
-            IMethodDefOrRef m => m,
-            _ => null,
-        };
+            methodRef = genericBase;
+            methodGenericArity = spec.Signature?.TypeArguments.Count ?? 0;
+        }
+        else if (instruction.Operand is IMethodDefOrRef directRef)
+        {
+            methodRef = directRef;
+        }
+        else
+        {
+            return false;
+        }
 
-        if (methodRef?.DeclaringType is null || methodRef.Name is null || methodRef.Signature is null)
+        if (methodRef.DeclaringType is null || methodRef.Name is null || methodRef.Signature is null)
         {
-            matched = null;
             return false;
         }
 
         var paramKey = string.Join("|", methodRef.Signature.ParameterTypes.Select(DefaultRewriteRules.FormatTypeSignature));
-        var key = BuildKey(methodRef.DeclaringType.FullName, methodRef.Name.Value, paramKey, methodRef.Signature.GenericParameterCount, isNewObj);
-        return rules.TryGetValue(key, out matched);
+
+        string key;
+        if (!isNewObj && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl } && genericDecl.GenericType is not null)
+        {
+            key = BuildKey(genericDecl.GenericType.FullName, methodRef.Name.Value, paramKey, genericDecl.TypeArguments.Count + methodGenericArity, isCtor: false);
+        }
+        else
+        {
+            key = BuildKey(methodRef.DeclaringType.FullName, methodRef.Name.Value, paramKey, methodRef.Signature.GenericParameterCount, isNewObj);
+        }
+
+        if (!rules.TryGetValue(key, out var candidate))
+        {
+            return false;
+        }
+
+        if (candidate.CallvirtOnly && instruction.OpCode != CilOpCodes.Callvirt)
+        {
+            return false;
+        }
+
+        matched = candidate;
+        return true;
     }
 
     private static string BuildKey(string type, string method, string paramKey, int genericCount, bool isCtor)

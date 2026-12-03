@@ -35,21 +35,26 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json]");
+            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json] [--assemblies <bin-dir>]");
             return 2;
         }
 
         var target = args[0];
         var format = "text";
+        string? assembliesDir = null;
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i] == "--format" && i + 1 < args.Length)
             {
                 format = args[++i];
             }
+            else if (args[i] == "--assemblies" && i + 1 < args.Length)
+            {
+                assembliesDir = args[++i];
+            }
         }
 
-        return AuditCommand.Execute(target, format, stdout, stderr);
+        return AuditCommand.Execute(target, format, stdout, stderr, assembliesDir);
     }
 
     private static int RunInspect(string[] args, TextWriter stdout, TextWriter stderr)
@@ -150,7 +155,7 @@ public static class FaultlineCli
     {
         writer.WriteLine("Faultline CLI — Deterministic Simulation Testing for .NET");
         writer.WriteLine("Usage:");
-        writer.WriteLine("  dotnet fl audit <path> [--format text|json]              Scan C# source for non-deterministic escapes");
+        writer.WriteLine("  dotnet fl audit <path> [--format text|json] [--assemblies <dir>]  Scan C# source (and optional bin dir) for escapes");
         writer.WriteLine("  dotnet fl inspect <assembly.dll>                         Dry-run IL inspection of interceptable BCL calls");
         writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
         writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");

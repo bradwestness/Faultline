@@ -12,7 +12,11 @@ namespace Faultline.Tool;
 
 public sealed record AuditFinding(string RuleId, string FilePath, int Line, string Message);
 
-public sealed record AuditReport(string Target, int FilesScanned, ImmutableArray<AuditFinding> Findings);
+public sealed record AuditReport(
+    string Target,
+    int FilesScanned,
+    ImmutableArray<AuditFinding> Findings,
+    ImmutableArray<VendorAssemblyHint> VendorAssemblyHints = default);
 
 [ExcludeFromCodeCoverage]
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization)]
@@ -21,7 +25,12 @@ internal sealed partial class AuditJsonContext : JsonSerializerContext;
 
 public static class AuditCommand
 {
-    public static int Execute(string targetPath, string format, TextWriter output, TextWriter error)
+    public static int Execute(
+        string targetPath,
+        string format,
+        TextWriter output,
+        TextWriter error,
+        string? assembliesDirectory = null)
     {
         var files = CollectSourceFiles(targetPath);
         if (files.Count == 0)
@@ -30,35 +39,63 @@ public static class AuditCommand
             return 2;
         }
 
+        var vendorHints = ImmutableArray<VendorAssemblyHint>.Empty;
+        if (assembliesDirectory is not null)
+        {
+            if (!Directory.Exists(assembliesDirectory))
+            {
+                error.WriteLine($"Assemblies directory not found: '{assembliesDirectory}'.");
+                return 2;
+            }
+
+            vendorHints = InspectCommand.ScanVendorAssemblies(assembliesDirectory);
+        }
+
         var findings = AnalyzeFiles(files);
         if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
         {
-            var report = new AuditReport(targetPath, files.Count, findings);
+            var report = new AuditReport(targetPath, files.Count, findings, vendorHints);
             output.WriteLine(JsonSerializer.Serialize(report, AuditJsonContext.Default.AuditReport));
         }
         else
         {
-            WriteTextReport(targetPath, files.Count, findings, output);
+            WriteTextReport(targetPath, files.Count, findings, vendorHints, output);
         }
 
         return findings.IsEmpty ? 0 : 1;
     }
 
-    private static void WriteTextReport(string targetPath, int fileCount, ImmutableArray<AuditFinding> findings, TextWriter output)
+    private static void WriteTextReport(
+        string targetPath,
+        int fileCount,
+        ImmutableArray<AuditFinding> findings,
+        ImmutableArray<VendorAssemblyHint> vendorHints,
+        TextWriter output)
     {
         output.WriteLine($"Faultline Audit: scanned {fileCount} file(s) in '{targetPath}'");
         if (findings.IsEmpty)
         {
             output.WriteLine("PASS: No non-deterministic escapes (FL0001-FL0007) detected.");
-            return;
         }
-
-        foreach (var finding in findings)
+        else
         {
-            output.WriteLine($"  [{finding.RuleId}] {finding.FilePath}:{finding.Line} — {finding.Message}");
+            foreach (var finding in findings)
+            {
+                output.WriteLine($"  [{finding.RuleId}] {finding.FilePath}:{finding.Line} — {finding.Message}");
+            }
+
+            output.WriteLine($"FAIL: {findings.Length} non-deterministic escape(s) found.");
         }
 
-        output.WriteLine($"FAIL: {findings.Length} non-deterministic escape(s) found.");
+        if (!vendorHints.IsEmpty)
+        {
+            output.WriteLine($"Vendor / Referenced Assembly Hints ({vendorHints.Length} assembly/assemblies reading wall time):");
+            foreach (var hint in vendorHints)
+            {
+                output.WriteLine($"  {hint.FileName} — {hint.WallTimeCallCount} wall-time call site(s) ({string.Join(", ", hint.DistinctApis)})");
+                output.WriteLine($"    Hint: add '{hint.AssemblyName}' to <FaultlineRewriteAssemblies> if simulated code depends on its time/expiration behavior.");
+            }
+        }
     }
 
     private static List<string> CollectSourceFiles(string targetPath)
