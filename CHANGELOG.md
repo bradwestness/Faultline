@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 - **Deterministic `Task.WaitAsync`, `SemaphoreSlim.WaitAsync`, `Stopwatch.GetElapsedTime`, and `ConfigureAwait(false)` Interception:** Added `SimTimeHooks` & `SimSchedulerHooks` overloads plus `Faultline.Rewriter` generic-declaring-type and value-type receiver support to transparently virtualize `Stopwatch.GetElapsedTime`, `Task`/`Task<T>.WaitAsync(TimeSpan[, CancellationToken])`, `SemaphoreSlim.WaitAsync(timeout[, CancellationToken])`, and `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>.ConfigureAwait(false)` (preserving `SimSynchronizationContext` during simulation so continuations never escape to the real `ThreadPool`).
 - **Deterministic `Parallel.ForEachAsync` Interception:** Added `SimSchedulerHooks.ForEachAsync` and `Faultline.Rewriter` rules covering all 6 `Parallel.ForEachAsync` overloads (`IEnumerable<TSource>` and `IAsyncEnumerable<TSource>` with default, `CancellationToken`, and `ParallelOptions`), honoring `MaxDegreeOfParallelism`, seeded worker interleaving, cancellation propagation, and first-exception sibling cancellation inside `SimEngine`.
@@ -73,7 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/bradwestness/Faultline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bradwestness/Faultline/compare/v0.3.2...v1.0.0
 [0.3.2]: https://github.com/bradwestness/Faultline/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/bradwestness/Faultline/compare/v0.3.0...v0.3.1
