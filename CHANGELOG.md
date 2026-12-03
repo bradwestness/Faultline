@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
 ### Added
 - **Deterministic `CancellationTokenSource.CancelAsync`, `Task.WaitAsync(..., TimeProvider)`, and All `SemaphoreSlim.WaitAsync` / `Release` Overloads:** Added `SimTimeHooks.CancelAsync`, `SimTimeHooks.WaitAsync` (`TimeProvider` overloads for `Task` and `Task<TResult>`, substituting cached `TimeProvider.System` references with `SimClock`), and a single-threaded `SimSemaphoreCoordinator` backing all 6 `SemaphoreSlim.WaitAsync` overloads (including parameterless `WaitAsync()` and token-only `WaitAsync(CancellationToken)`) plus `SemaphoreSlim.Release()` / `Release(int)` — eliminating `ThreadPool.UnsafeQueueUserWorkItem` escapes on semaphore release and cancellation, and updated `SimConnectionContext.DisposeAsync` to use `SimTimeHooks.CancelAsync`.
 
@@ -78,7 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/bradwestness/Faultline/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/bradwestness/Faultline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bradwestness/Faultline/compare/v0.3.2...v1.0.0
 [0.3.2]: https://github.com/bradwestness/Faultline/compare/v0.3.1...v0.3.2
