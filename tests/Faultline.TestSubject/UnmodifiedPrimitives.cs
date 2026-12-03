@@ -261,6 +261,60 @@ public static class UnmodifiedPrimitives
         return (longRunningResult, threads);
     }
 
+    public static async Task<(TimeSpan First, TimeSpan Paused, TimeSpan AfterRestart, long Ms, long Ticks, bool RunningBeforeStop, bool RunningAfterStop)>
+        MeasureVirtualStopwatchInstanceAsync()
+    {
+        var sw = Stopwatch.StartNew();
+        await Task.Delay(TimeSpan.FromMinutes(2));
+        var first = sw.Elapsed;
+        var runningBeforeStop = sw.IsRunning;
+        sw.Stop();
+        var runningAfterStop = sw.IsRunning;
+        await Task.Delay(TimeSpan.FromMinutes(3));
+        var paused = sw.Elapsed;
+        sw.Restart();
+        await Task.Delay(TimeSpan.FromSeconds(15));
+        var afterRestart = sw.Elapsed;
+        var ms = sw.ElapsedMilliseconds;
+        var ticks = sw.ElapsedTicks;
+        sw.Reset();
+        var manual = new Stopwatch();
+        manual.Start();
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        manual.Stop();
+        return (first, paused, afterRestart + manual.Elapsed, ms, ticks, runningBeforeStop, runningAfterStop);
+    }
+
+    public static async Task<(string[] Lines, string Text, byte[] Bytes)> ExerciseFileAsyncOverloadsAsync(string basePath)
+    {
+        await File.WriteAllLinesAsync(basePath + ".lines", ["alpha", "beta"], CancellationToken.None);
+        await File.AppendAllLinesAsync(basePath + ".lines", ["gamma"], CancellationToken.None);
+        var lines = await File.ReadAllLinesAsync(basePath + ".lines", CancellationToken.None);
+
+        await File.WriteAllTextAsync(basePath + ".txt", "hello ", Encoding.UTF8, CancellationToken.None);
+        await File.AppendAllTextAsync(basePath + ".txt", "world", Encoding.UTF8, CancellationToken.None);
+        var text = await File.ReadAllTextAsync(basePath + ".txt", Encoding.UTF8, CancellationToken.None);
+
+        ReadOnlyMemory<byte> payload = new byte[] { 1, 2, 3, 4 };
+        await File.WriteAllBytesAsync(basePath + ".bin", payload, CancellationToken.None);
+        var bytes = await File.ReadAllBytesAsync(basePath + ".bin", CancellationToken.None);
+
+        return (lines, text, bytes);
+    }
+
+    public static async Task<(string Body, IPAddress[] V4Addresses, IPAddress[] V6Addresses, string EntryHost)>
+        ExerciseHttpClientHandlerAndDnsFamilyAsync(string hostName, int port)
+    {
+        var v4 = await Dns.GetHostAddressesAsync(hostName, AddressFamily.InterNetwork, CancellationToken.None);
+        var v6 = await Dns.GetHostAddressesAsync(hostName, AddressFamily.InterNetworkV6, CancellationToken.None);
+        var entry = await Dns.GetHostEntryAsync(hostName, AddressFamily.InterNetwork, CancellationToken.None);
+
+        using var handler = new HttpClientHandler();
+        using var client = new HttpClient(handler);
+        var body = await client.GetStringAsync(new Uri($"http://{hostName}:{port}/ping"));
+        return (body, v4, v6, entry.HostName);
+    }
+
     public sealed class PassthroughTimeProvider : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => base.GetUtcNow();

@@ -47,8 +47,28 @@ public static class SimNetworkHooks
         return new HttpClient(new SimHttpMessageHandler(world, SimContext.CurrentHost), disposeHandler: true);
     }
 
+    public static HttpClientHandler CreateHttpClientHandler()
+    {
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return new HttpClientHandler();
+        }
+
+        return new SimHttpClientHandler(world, SimContext.CurrentHost);
+    }
+
     public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress)
         => GetHostAddressesAsync(hostNameOrAddress, CancellationToken.None);
+
+    public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress, AddressFamily family, CancellationToken cancellationToken)
+    {
+        if (!SimContext.IsSimulating)
+        {
+            return Dns.GetHostAddressesAsync(hostNameOrAddress, family, cancellationToken);
+        }
+
+        return GetHostAddressesFilteredAsync(hostNameOrAddress, family, cancellationToken);
+    }
 
     public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress, CancellationToken cancellationToken)
     {
@@ -73,6 +93,22 @@ public static class SimNetworkHooks
     public static Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress)
         => GetHostEntryAsync(hostNameOrAddress, CancellationToken.None);
 
+    public static async Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress, AddressFamily family, CancellationToken cancellationToken)
+    {
+        if (!SimContext.IsSimulating)
+        {
+            return await Dns.GetHostEntryAsync(hostNameOrAddress, family, cancellationToken);
+        }
+
+        var addresses = await GetHostAddressesFilteredAsync(hostNameOrAddress, family, cancellationToken);
+        return new IPHostEntry
+        {
+            HostName = hostNameOrAddress,
+            AddressList = addresses,
+            Aliases = [],
+        };
+    }
+
     public static async Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress, CancellationToken cancellationToken)
     {
         if (!SimContext.IsSimulating)
@@ -87,5 +123,37 @@ public static class SimNetworkHooks
             AddressList = addresses,
             Aliases = [],
         };
+    }
+
+    private static async Task<IPAddress[]> GetHostAddressesFilteredAsync(
+        string hostNameOrAddress,
+        AddressFamily family,
+        CancellationToken cancellationToken)
+    {
+        var addresses = await GetHostAddressesAsync(hostNameOrAddress, cancellationToken);
+        if (family == AddressFamily.Unspecified)
+        {
+            return addresses;
+        }
+
+        return [.. addresses.Where(a => a.AddressFamily == family)];
+    }
+
+    private sealed class SimHttpClientHandler(SimWorld world, SimHost? originHost) : HttpClientHandler
+    {
+        private readonly SimHttpMessageHandler _inner = new(world, originHost);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => _inner.SendSimulatedAsync(request, cancellationToken);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

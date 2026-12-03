@@ -16,6 +16,11 @@ public sealed class SimHttpMessageHandler(SimWorld world, SimHost? originHost = 
 
     private readonly Dictionary<Http2PoolKey, Task<SimHttp2ClientConnection>> _http2Connections = [];
 
+    internal Task<HttpResponseMessage> SendSimulatedAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+        => SendAsync(request, cancellationToken);
+
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)

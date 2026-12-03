@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading.Channels;
 using Faultline.Interception;
 using Faultline.Testing;
@@ -493,6 +495,63 @@ public sealed class AsyncPrimitivesInterceptionTests
     }
 
     [Fact]
+    public void UnmodifiedStopwatchFileHttpClientHandlerAndDnsFamily_WorkDeterministically()
+    {
+        var swReal = Stopwatch.StartNew();
+        var world = new SimWorld(seed: 114);
+
+        world.Run(async sim =>
+        {
+            var probe = await UnmodifiedPrimitives.MeasureVirtualStopwatchInstanceAsync();
+            Assert.Equal(TimeSpan.FromMinutes(2), probe.First);
+            Assert.Equal(TimeSpan.FromMinutes(2), probe.Paused);
+            Assert.Equal(TimeSpan.FromSeconds(16), probe.AfterRestart);
+            Assert.Equal(15_000, probe.Ms);
+            Assert.Equal(TimeSpan.FromSeconds(15).Ticks, probe.Ticks);
+            Assert.True(probe.RunningBeforeStop);
+            Assert.False(probe.RunningAfterStop);
+
+            var fileDone = new TaskCompletionSource<(string[] Lines, string Text, byte[] Bytes)>();
+            sim.AddHost("storage", async _ =>
+            {
+                var res = await UnmodifiedPrimitives.ExerciseFileAsyncOverloadsAsync("/data/test");
+                fileDone.TrySetResult(res);
+            });
+            var fileResult = await fileDone.Task;
+            Assert.Equal(["alpha", "beta", "gamma"], fileResult.Lines);
+            Assert.Equal("hello world", fileResult.Text);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, fileResult.Bytes);
+
+            sim.AddHost("api", async host =>
+            {
+                using var listener = host.Listen(8080);
+                using var stream = await listener.AcceptAsync();
+                var reqBuf = new byte[512];
+                _ = await stream.ReadAsync(reqBuf);
+                var resp = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npong";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(resp));
+                await stream.FlushAsync();
+            });
+
+            var clientDone = new TaskCompletionSource<(string Body, System.Net.IPAddress[] V4, System.Net.IPAddress[] V6, string Host)>();
+            sim.AddHost("caller", async host =>
+            {
+                await host.DelayAsync(TimeSpan.FromMilliseconds(5));
+                var res = await UnmodifiedPrimitives.ExerciseHttpClientHandlerAndDnsFamilyAsync("api", 8080);
+                clientDone.TrySetResult(res);
+            });
+            var netResult = await clientDone.Task;
+            Assert.Equal("pong", netResult.Body);
+            Assert.Single(netResult.V4);
+            Assert.Empty(netResult.V6);
+            Assert.Equal("api", netResult.Host);
+        });
+
+        swReal.Stop();
+        Assert.True(swReal.Elapsed < TimeSpan.FromSeconds(1), $"Expected virtual time, took {swReal.Elapsed}");
+    }
+
+    [Fact]
     public void NewInterceptions_ReplayBitForBitDeterministically()
     {
         var cachedSystemTime = TimeProvider.System;
@@ -725,6 +784,46 @@ public sealed class AsyncPrimitivesInterceptionTests
         Assert.Equal(4, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 4, null, CancellationToken.None));
         Assert.Equal(5, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 5, null, TaskCreationOptions.None));
         Assert.Equal(6, await SimSchedulerHooks.StartNew(Task.Factory, static _ => 6, null, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default));
+
+        // Stopwatch, HttpClientHandler, Dns family, and File pass-through outside simulation.
+        var realSw = SimStopwatchHooks.CreateStopwatch();
+        SimStopwatchHooks.Start(realSw);
+        Assert.True(SimStopwatchHooks.GetIsRunning(realSw));
+        SimStopwatchHooks.Stop(realSw);
+        Assert.False(SimStopwatchHooks.GetIsRunning(realSw));
+        Assert.True(SimStopwatchHooks.GetElapsed(realSw) >= TimeSpan.Zero);
+        Assert.True(SimStopwatchHooks.GetElapsedTicks(realSw) >= 0);
+        Assert.True(SimStopwatchHooks.GetElapsedMilliseconds(realSw) >= 0);
+        SimStopwatchHooks.Restart(realSw);
+        SimStopwatchHooks.Reset(realSw);
+        var startedSw = SimStopwatchHooks.StartNewStopwatch();
+        Assert.True(SimStopwatchHooks.GetIsRunning(startedSw));
+
+        using var realHandler = SimNetworkHooks.CreateHttpClientHandler();
+        Assert.NotNull(realHandler);
+        var loopbackAddrs = await SimNetworkHooks.GetHostAddressesAsync("127.0.0.1", AddressFamily.InterNetwork, CancellationToken.None);
+        Assert.NotEmpty(loopbackAddrs);
+        var loopbackEntry = await SimNetworkHooks.GetHostEntryAsync("127.0.0.1", AddressFamily.InterNetwork, CancellationToken.None);
+        Assert.NotNull(loopbackEntry);
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"faultline-file-pt-{Guid.NewGuid():N}");
+        try
+        {
+            await SimFileHooks.WriteAllBytesAsync(tempFile, (ReadOnlyMemory<byte>)new byte[] { 9, 8 }, CancellationToken.None);
+            await SimFileHooks.WriteAllTextAsync(tempFile, "a", Encoding.UTF8, CancellationToken.None);
+            await SimFileHooks.AppendAllTextAsync(tempFile, "b", Encoding.UTF8, CancellationToken.None);
+            Assert.Equal("ab", await SimFileHooks.ReadAllTextAsync(tempFile, Encoding.UTF8, CancellationToken.None));
+            await SimFileHooks.WriteAllLinesAsync(tempFile, ["x"], CancellationToken.None);
+            await SimFileHooks.AppendAllLinesAsync(tempFile, ["y"], CancellationToken.None);
+            Assert.Equal(["x", "y"], await SimFileHooks.ReadAllLinesAsync(tempFile, CancellationToken.None));
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
     }
 
     private sealed class CallbackAsyncDisposable(Func<Task> onDispose) : IAsyncDisposable
