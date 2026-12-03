@@ -169,53 +169,121 @@ public static class SimSchedulerHooks
     }
 
     public static Task StartNew(TaskFactory factory, Action action)
-        => SimContext.IsSimulating ? Run(action) : factory.StartNew(action);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(action) : factory.StartNew(action);
+    }
 
     public static Task StartNew(TaskFactory factory, Action action, CancellationToken cancellationToken)
-        => SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken);
+    }
 
     public static Task StartNew(TaskFactory factory, Action action, TaskCreationOptions creationOptions)
-        => SimContext.IsSimulating ? Run(action) : factory.StartNew(action, creationOptions);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(action) : factory.StartNew(action, creationOptions);
+    }
 
 #pragma warning disable CA1068 // Must match System.Threading.Tasks.TaskFactory.StartNew BCL parameter order for IL rewriting
     public static Task StartNew(TaskFactory factory, Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
-        => SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken, creationOptions, scheduler);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return SimContext.IsSimulating ? Run(action, cancellationToken) : factory.StartNew(action, cancellationToken, creationOptions, scheduler);
+    }
 
     public static Task StartNew(TaskFactory factory, Action<object?> action, object? state)
-        => SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state);
+    }
 
     public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, CancellationToken cancellationToken)
-        => SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken);
+    }
 
     public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, TaskCreationOptions creationOptions)
-        => SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state, creationOptions);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        return SimContext.IsSimulating ? Run(() => action(state)) : factory.StartNew(action, state, creationOptions);
+    }
 
     public static Task StartNew(TaskFactory factory, Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
-        => SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken, creationOptions, scheduler);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return SimContext.IsSimulating ? Run(() => action(state), cancellationToken) : factory.StartNew(action, state, cancellationToken, creationOptions, scheduler);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function)
-        => SimContext.IsSimulating ? Run(function) : factory.StartNew(function);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(function) : factory.StartNew(function);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken)
-        => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, TaskCreationOptions creationOptions)
-        => SimContext.IsSimulating ? Run(function) : factory.StartNew(function, creationOptions);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(function) : factory.StartNew(function, creationOptions);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
-        => SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken, creationOptions, scheduler);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return SimContext.IsSimulating ? Run(function, cancellationToken) : factory.StartNew(function, cancellationToken, creationOptions, scheduler);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state)
-        => SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, CancellationToken cancellationToken)
-        => SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, TaskCreationOptions creationOptions)
-        => SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state, creationOptions);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        return SimContext.IsSimulating ? Run(() => function(state)) : factory.StartNew(function, state, creationOptions);
+    }
 
     public static Task<TResult> StartNew<TResult>(TaskFactory factory, Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
-        => SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken, creationOptions, scheduler);
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(function);
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return SimContext.IsSimulating ? Run(() => function(state), cancellationToken) : factory.StartNew(function, state, cancellationToken, creationOptions, scheduler);
+    }
 #pragma warning restore CA1068
 
     public static ConfiguredTaskAwaitable ConfigureAwait(Task task, bool continueOnCapturedContext)

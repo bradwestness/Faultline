@@ -236,7 +236,7 @@ internal static class SimTaskWaiter
         }
         else if (source.IsCanceled)
         {
-            target.TrySetCanceled();
+            target.TrySetCanceled(ExtractCancellationToken(source));
         }
         else
         {
@@ -259,11 +259,25 @@ internal static class SimTaskWaiter
         }
         else if (source.IsCanceled)
         {
-            target.TrySetCanceled();
+            target.TrySetCanceled(ExtractCancellationToken(source));
         }
         else
         {
             target.TrySetResult(source.Result);
         }
+    }
+
+    private static CancellationToken ExtractCancellationToken(Task canceledTask)
+    {
+        try
+        {
+            canceledTask.GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException oce)
+        {
+            return oce.CancellationToken;
+        }
+
+        return CancellationToken.None;
     }
 }

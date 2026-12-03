@@ -106,7 +106,10 @@ public sealed class SimEngine
             return null;
         }
 
-        var fireAt = CurrentTime.UtcTicks + delay.Ticks;
+        var maxRemainingTicks = DateTimeOffset.MaxValue.UtcTicks - CurrentTime.UtcTicks;
+        var fireAt = delay.Ticks >= maxRemainingTicks
+            ? DateTimeOffset.MaxValue.UtcTicks
+            : CurrentTime.UtcTicks + delay.Ticks;
         var seq = ++_nextSequenceId;
         var handle = new SimEventHandle(kind);
         IncrementPending(kind);

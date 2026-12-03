@@ -70,6 +70,7 @@ public sealed class SimClock : TimeProvider
 
         public SimTimer(SimEngine engine, SimHost? host, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            ValidateTimerIntervals(dueTime, period);
             _engine = engine;
             _host = host;
             _callback = callback;
@@ -80,6 +81,7 @@ public sealed class SimClock : TimeProvider
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
+            ValidateTimerIntervals(dueTime, period);
             if (_disposed)
             {
                 return false;
@@ -91,6 +93,19 @@ public sealed class SimClock : TimeProvider
             _generation++;
             Schedule(dueTime);
             return true;
+        }
+
+        private static void ValidateTimerIntervals(TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime != Timeout.InfiniteTimeSpan && dueTime < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(dueTime), dueTime, "dueTime must be non-negative or Timeout.InfiniteTimeSpan.");
+            }
+
+            if (period != Timeout.InfiniteTimeSpan && period < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(period), period, "period must be non-negative or Timeout.InfiniteTimeSpan.");
+            }
         }
 
         public void Dispose()

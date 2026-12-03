@@ -98,6 +98,12 @@ public static class SimStopwatchHooks
             return;
         }
 
+        if (SimContext.IsSimulating)
+        {
+            States.GetOrCreateValue(stopwatch).Start();
+            return;
+        }
+
         stopwatch.Start();
     }
 
@@ -131,6 +137,12 @@ public static class SimStopwatchHooks
         if (States.TryGetValue(stopwatch, out var state))
         {
             state.Restart();
+            return;
+        }
+
+        if (SimContext.IsSimulating)
+        {
+            States.GetOrCreateValue(stopwatch).Restart();
             return;
         }
 
