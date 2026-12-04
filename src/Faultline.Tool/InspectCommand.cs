@@ -196,9 +196,9 @@ public static class InspectCommand
         var paramKey = string.Join("|", methodRef.Signature.ParameterTypes.Select(DefaultRewriteRules.FormatTypeSignature));
 
         string key;
-        if (!isNewObj && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl } && genericDecl.GenericType is not null)
+        if (methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl } && genericDecl.GenericType is not null)
         {
-            key = BuildKey(genericDecl.GenericType.FullName, methodRef.Name.Value, paramKey, genericDecl.TypeArguments.Count + methodGenericArity, isCtor: false);
+            key = BuildKey(genericDecl.GenericType.FullName, methodRef.Name.Value, paramKey, genericDecl.TypeArguments.Count + methodGenericArity, isCtor: isNewObj);
         }
         else
         {

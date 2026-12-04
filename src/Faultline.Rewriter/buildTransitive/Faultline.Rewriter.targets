@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <FaultlineRewriteEnabled Condition="'$(FaultlineRewriteEnabled)' == ''">true</FaultlineRewriteEnabled>
+    <FaultlineCheckRuntimeAsyncMode Condition="'$(FaultlineCheckRuntimeAsyncMode)' == ''">true</FaultlineCheckRuntimeAsyncMode>
     <FaultlineRewriterDll Condition="'$(FaultlineRewriterDll)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\Faultline.Rewriter.dll</FaultlineRewriterDll>
   </PropertyGroup>
 
@@ -11,9 +12,10 @@
       <_FaultlineAssembliesArg Condition="'$(FaultlineRewriteAssemblies)' != ''">--assemblies "$(FaultlineRewriteAssemblies)"</_FaultlineAssembliesArg>
       <_FaultlinePreemptArg Condition="'$(FaultlineInjectPreemptionPoints)' == 'true'">--preempt</_FaultlinePreemptArg>
       <_FaultlinePreemptTypesArg Condition="'$(FaultlinePreemptionTypes)' != ''">--preempt-types "$(FaultlinePreemptionTypes)"</_FaultlinePreemptTypesArg>
+      <_FaultlineCheckRuntimeAsyncArg Condition="'$(FaultlineCheckRuntimeAsyncMode)' == 'true' and Exists('$(TargetPath)')">--check-runtime-async "$(TargetPath)"</_FaultlineCheckRuntimeAsyncArg>
     </PropertyGroup>
 
-    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg) $(_FaultlinePreemptArg) $(_FaultlinePreemptTypesArg)"
+    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg) $(_FaultlinePreemptArg) $(_FaultlinePreemptTypesArg) $(_FaultlineCheckRuntimeAsyncArg)"
           StandardOutputImportance="Normal" />
   </Target>
 </Project>

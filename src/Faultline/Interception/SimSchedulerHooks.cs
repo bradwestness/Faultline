@@ -328,6 +328,23 @@ public static class SimSchedulerHooks
         return source.ConfigureAwait(SimContext.IsSimulating || continueOnCapturedContext);
     }
 
+    public static TaskCompletionSource CreateTaskCompletionSource(TaskCreationOptions creationOptions)
+        => new(SanitizeTaskCreationOptions(creationOptions));
+
+    public static TaskCompletionSource CreateTaskCompletionSource(object? state, TaskCreationOptions creationOptions)
+        => new(state, SanitizeTaskCreationOptions(creationOptions));
+
+    public static TaskCompletionSource<TResult> CreateTaskCompletionSource<TResult>(TaskCreationOptions creationOptions)
+        => new(SanitizeTaskCreationOptions(creationOptions));
+
+    public static TaskCompletionSource<TResult> CreateTaskCompletionSource<TResult>(object? state, TaskCreationOptions creationOptions)
+        => new(state, SanitizeTaskCreationOptions(creationOptions));
+
+    private static TaskCreationOptions SanitizeTaskCreationOptions(TaskCreationOptions creationOptions)
+        => SimContext.IsSimulating
+            ? creationOptions & ~TaskCreationOptions.RunContinuationsAsynchronously
+            : creationOptions;
+
     public static Task ForEachAsync<TSource>(
         IEnumerable<TSource> source,
         Func<TSource, CancellationToken, ValueTask> body)

@@ -30,3 +30,11 @@ Rule ID | New Category | New Severity | Old Category | Old Severity | Notes
 --------|--------------|--------------|--------------|--------------|-------
 FL0005 | Faultline.Determinism | Info | Faultline.Determinism | Warning | NonDeterminismAnalyzer
 FL0007 | Faultline.Determinism | Info | Faultline.Determinism | Warning | NonDeterminismAnalyzer
+
+## Release 1.4.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+FL0008 | Faultline.Determinism | Info | RuntimeAsyncHazardAnalyzer

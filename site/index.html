@@ -101,11 +101,12 @@
           </article>
 
           <article class="card">
-            <h3>Liveness, Sweeps &amp; Shrinking</h3>
+            <h3>Liveness, Sweeps &amp; Schedule Search</h3>
             <p>
               Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
-              (<code>SweepCancellation</code> / <code>SweepException</code>), and lock-free races
-              (<code>Sim.Yield()</code>), then auto-minimize failing fault schedules via <code>ShrinkFaultSchedule</code>.
+              (<code>SweepCancellation</code> / <code>SweepException</code>), and lock-free races via
+              bounded-preemption search (<code>ExploreSchedules</code> + <code>Sim.Yield()</code>), then
+              auto-minimize failing fault schedules with <code>ShrinkFaultSchedule</code>.
             </p>
           </article>
 

@@ -7,11 +7,18 @@ namespace Faultline.Rewriter
     public static class RewriterCli
     {
         public static int Run(string[] args)
+            => Run(args, Console.Out, Console.Error);
+
+        public static int Run(string[] args, TextWriter output, TextWriter error)
         {
+            ArgumentNullException.ThrowIfNull(args);
+            ArgumentNullException.ThrowIfNull(output);
+            ArgumentNullException.ThrowIfNull(error);
             string? directory = null;
             string? faultlineDll = null;
             string? assembliesArg = null;
             string? preemptTypesArg = null;
+            string? checkRuntimeAsyncPath = null;
             var injectPreemptions = false;
             var files = new List<string>();
 
@@ -37,17 +44,20 @@ namespace Faultline.Rewriter
                     case "--preempt-types" when i + 1 < args.Length:
                         preemptTypesArg = args[++i];
                         break;
+                    case "--check-runtime-async" when i + 1 < args.Length:
+                        checkRuntimeAsyncPath = args[++i];
+                        break;
                     default:
-                        Console.Error.WriteLine($"Unknown or incomplete argument: {args[i]}");
-                        PrintUsage();
+                        error.WriteLine($"Unknown or incomplete argument: {args[i]}");
+                        PrintUsage(error);
                         return 2;
                 }
             }
 
             if (string.IsNullOrWhiteSpace(faultlineDll))
             {
-                Console.Error.WriteLine("Missing required --faultline <path-to-Faultline.dll> argument.");
-                PrintUsage();
+                error.WriteLine("Missing required --faultline <path-to-Faultline.dll> argument.");
+                PrintUsage(error);
                 return 2;
             }
 
@@ -85,23 +95,35 @@ namespace Faultline.Rewriter
                 var name = Path.GetFileName(result.AssemblyPath);
                 if (result.Skipped)
                 {
-                    Console.WriteLine($"[Faultline.Rewriter] Skipped {name} ({result.SkipReason})");
+                    output.WriteLine($"[Faultline.Rewriter] Skipped {name} ({result.SkipReason})");
                 }
                 else if (result.RewrittenCallCount > 0 || result.InjectedPreemptionCount > 0)
                 {
                     var preemptionSuffix = result.InjectedPreemptionCount > 0
                         ? $", injected {result.InjectedPreemptionCount} preemption point(s)"
                         : string.Empty;
-                    Console.WriteLine($"[Faultline.Rewriter] Rewrote {result.RewrittenCallCount} call(s){preemptionSuffix} in {name}");
+                    output.WriteLine($"[Faultline.Rewriter] Rewrote {result.RewrittenCallCount} call(s){preemptionSuffix} in {name}");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(checkRuntimeAsyncPath))
+            {
+                var mismatches = RuntimeAsyncModeInspector.FindMismatches(
+                    checkRuntimeAsyncPath,
+                    results.Select(r => r.AssemblyPath));
+
+                foreach (var mismatch in mismatches)
+                {
+                    output.WriteLine(mismatch.FormatMsBuildWarning());
                 }
             }
 
             return 0;
         }
 
-        private static void PrintUsage()
+        private static void PrintUsage(TextWriter error)
         {
-            Console.Error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>]");
+            error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--check-runtime-async <TestAssembly.dll>]");
         }
     }
 }

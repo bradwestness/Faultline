@@ -152,18 +152,106 @@ public sealed class NonDeterminismAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
+    [Fact]
+    public async Task ReportsFL0008_OnTaskCompletionSourceRca_InRuntimeAsyncTestAssembly()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            public class SimTestHelper
+            {
+                public void Run()
+                {
+                    _ = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _ = new TaskCompletionSource<int>("state", TaskCreationOptions.RunContinuationsAsynchronously | TaskCreationOptions.AttachedToParent);
+                    _ = new TaskCompletionSource();
+                    _ = new TaskCompletionSource<int>(TaskCreationOptions.None);
+                    _ = new object();
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeRuntimeAsyncHazardAsync(
+            source,
+            runtimeAsyncOn: true,
+            referenceFaultline: true);
+
+        Assert.Equal(2, diagnostics.Length);
+        Assert.All(diagnostics, d =>
+        {
+            Assert.Equal(RuntimeAsyncHazardAnalyzer.RunContinuationsAsynchronouslyId, d.Id);
+            Assert.Equal(DiagnosticSeverity.Info, d.Severity);
+        });
+    }
+
+    [Fact]
+    public async Task DoesNotReportFL0008_WhenRuntimeAsyncOffOrWithoutFaultlineReference()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            public class ProductionOrNet10Helper
+            {
+                public void Run()
+                {
+                    _ = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _ = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+            """;
+
+        // 1. runtime-async=off with Faultline reference -> no FL0008.
+        var offDiagnostics = await AnalyzeRuntimeAsyncHazardAsync(
+            source,
+            runtimeAsyncOn: false,
+            referenceFaultline: true);
+        Assert.Empty(offDiagnostics);
+
+        // 2. runtime-async=on without Faultline reference (production library) -> no FL0008.
+        var prodDiagnostics = await AnalyzeRuntimeAsyncHazardAsync(
+            source,
+            runtimeAsyncOn: true,
+            referenceFaultline: false);
+        Assert.Empty(prodDiagnostics);
+
+        // 3. Compilation named "Faultline" itself -> no FL0008.
+        var selfDiagnostics = await AnalyzeRuntimeAsyncHazardAsync(
+            source,
+            runtimeAsyncOn: true,
+            referenceFaultline: true,
+            assemblyName: "Faultline");
+        Assert.Empty(selfDiagnostics);
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeRuntimeAsyncHazardAsync(
+        string source,
+        bool runtimeAsyncOn,
+        bool referenceFaultline,
+        string assemblyName = "AnalyzerTestAssembly")
+    {
+        var parseOptions = runtimeAsyncOn
+            ? CSharpParseOptions.Default.WithFeatures([new KeyValuePair<string, string>("runtime-async", "on")])
+            : CSharpParseOptions.Default.WithFeatures([new KeyValuePair<string, string>("runtime-async", "off")]);
+
+        var syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions);
+        var references = GetCoreMetadataReferences();
+        if (referenceFaultline)
+        {
+            references.Add(MetadataReference.CreateFromFile(typeof(SimWorld).Assembly.Location));
+        }
+
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            [syntaxTree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var withAnalyzers = compilation.WithAnalyzers([new RuntimeAsyncHazardAnalyzer()]);
+        return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, bool allowUnsafe = false)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
-        var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-
-        var references = tpa
-            .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(p).Equals("mscorlib.dll", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(p).Equals("netstandard.dll", StringComparison.OrdinalIgnoreCase))
-            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var references = GetCoreMetadataReferences();
 
         var compilation = CSharpCompilation.Create(
             "AnalyzerTestAssembly",
@@ -173,5 +261,18 @@ public sealed class NonDeterminismAnalyzerTests
 
         var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+    }
+
+    private static List<MetadataReference> GetCoreMetadataReferences()
+    {
+        var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        return tpa
+            .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("mscorlib.dll", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(p).Equals("netstandard.dll", StringComparison.OrdinalIgnoreCase))
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+            .ToList();
     }
 }

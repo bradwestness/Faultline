@@ -95,6 +95,11 @@ public sealed class SimTestingAndTraceTests
         var xunitTestingAssembly = typeof(SimSeedsAttribute).Assembly;
         Assert.Equal("Faultline.Testing", xunitTestingAssembly.GetName().Name);
         Assert.Equal(typeof(SimRunner), xunitTestingAssembly.GetType("Faultline.Testing.SimRunner", throwOnError: true));
+        Assert.Equal(typeof(SimFaultSweepContext), xunitTestingAssembly.GetType("Faultline.Testing.SimFaultSweepContext", throwOnError: true));
+        Assert.Equal(typeof(SimFaultSweepOptions), xunitTestingAssembly.GetType("Faultline.Testing.SimFaultSweepOptions", throwOnError: true));
+        Assert.Equal(typeof(SimScheduleExplorationOptions), xunitTestingAssembly.GetType("Faultline.Testing.SimScheduleExplorationOptions", throwOnError: true));
+        Assert.Equal(typeof(SimScheduleExplorationResult), xunitTestingAssembly.GetType("Faultline.Testing.SimScheduleExplorationResult", throwOnError: true));
+        Assert.Equal(typeof(SimScheduleFailureException), xunitTestingAssembly.GetType("Faultline.Testing.SimScheduleFailureException", throwOnError: true));
 
         // SimSeeds helpers for xUnit v3 / NUnit / MSTest / TUnit [MemberData].
         Assert.Equal([10UL, 11UL, 12UL], SimSeeds.Range(count: 3, start: 10).ToArray());

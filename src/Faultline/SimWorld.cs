@@ -48,6 +48,10 @@ public sealed class SimWorld
 
     public bool IsQuiescent => Engine.IsQuiescent;
 
+    public SimScheduleId? ActiveSchedule => Engine.ActiveSchedule;
+
+    public IReadOnlyList<SimScheduleDecisionPoint> ObservedDecisionPoints => Engine.ObservedDecisionPoints;
+
     public IReadOnlyDictionary<string, SimHost> Hosts => _hosts;
 
     public SimHost AddHost(

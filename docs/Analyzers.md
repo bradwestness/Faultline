@@ -11,3 +11,4 @@
 | `FL0005` | Info | `unsafe` blocks bypass managed safety and may hide unmanaged state/pointers. Opt into `warning`/`error` via `.editorconfig` when auditing strict managed boundaries. |
 | `FL0006` | Warning | `GC.Collect(...)` and finalizers (`~T()`) depend on non-deterministic GC timing and background threads. |
 | `FL0007` | Info | `ConfigureAwait(false)` bypasses `SimSynchronizationContext` and may allow continuations to escape onto the real `ThreadPool`. Opt into `warning`/`error` via `.editorconfig` for service code. |
+| `FL0008` | Info | `new TaskCompletionSource(..., TaskCreationOptions.RunContinuationsAsynchronously)` in an unrewritten `.NET 11` `runtime-async=on` assembly referencing `Faultline` can bounce continuations onto the OS `ThreadPool` and cause false quiescence. Omit the flag in test helpers or use `SimSchedulerHooks.CreateTaskCompletionSource(...)`. |

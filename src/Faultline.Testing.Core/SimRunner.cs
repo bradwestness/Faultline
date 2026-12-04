@@ -187,6 +187,38 @@ public static class SimRunner
     }
 
     /// <summary>
+    /// Sweeps <paramref name="scenario"/> by cancelling its <see cref="CancellationToken"/> at every
+    /// await point <c>N = 1..M</c> using configurable <see cref="SimFaultSweepOptions"/> and invoking
+    /// <paramref name="verifyInvariant"/> with per-pass <see cref="SimFaultSweepContext"/> metadata.
+    /// </summary>
+    public static SimFaultSweepResult SweepCancellation(
+        Func<SimWorld, CancellationToken, Task> scenario,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions? options = null)
+        => SimFaultSweepRunner.SweepCancellation(scenario, verifyInvariant, options);
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by cancelling its <see cref="CancellationToken"/> at every
+    /// await point <c>N = 1..M</c> using configurable <see cref="SimFaultSweepOptions"/> and invoking
+    /// synchronous <paramref name="verifyInvariant"/> with per-pass <see cref="SimFaultSweepContext"/> metadata.
+    /// </summary>
+    public static SimFaultSweepResult SweepCancellation(
+        Func<SimWorld, CancellationToken, Task> scenario,
+        Action<SimWorld, SimFaultSweepContext> verifyInvariant,
+        SimFaultSweepOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(verifyInvariant);
+        return SimFaultSweepRunner.SweepCancellation(
+            scenario,
+            (sim, context) =>
+            {
+                verifyInvariant(sim, context);
+                return Task.CompletedTask;
+            },
+            options);
+    }
+
+    /// <summary>
     /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
     /// at every simulated await point <c>N = 1..M</c> and asserting <paramref name="verifyCleanup"/>
     /// (plus no unobserved host task faults). On the first failure, replays with tracing enabled and throws
@@ -200,6 +232,41 @@ public static class SimRunner
         int? maxAwaitPoints = null,
         SimWorldOptions? baseOptions = null)
         => SimFaultSweepRunner.SweepException(scenario, exceptionFactory, verifyCleanup, seed, maxAwaitPoints, baseOptions);
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
+    /// at every simulated await point <c>N = 1..M</c> using configurable <see cref="SimFaultSweepOptions"/>
+    /// and invoking <paramref name="verifyInvariant"/> with per-pass <see cref="SimFaultSweepContext"/> metadata.
+    /// </summary>
+    public static SimFaultSweepResult SweepException(
+        Func<SimWorld, Task> scenario,
+        Func<Exception> exceptionFactory,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions? options = null)
+        => SimFaultSweepRunner.SweepException(scenario, exceptionFactory, verifyInvariant, options);
+
+    /// <summary>
+    /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
+    /// at every simulated await point <c>N = 1..M</c> using configurable <see cref="SimFaultSweepOptions"/>
+    /// and invoking synchronous <paramref name="verifyInvariant"/> with per-pass <see cref="SimFaultSweepContext"/> metadata.
+    /// </summary>
+    public static SimFaultSweepResult SweepException(
+        Func<SimWorld, Task> scenario,
+        Func<Exception> exceptionFactory,
+        Action<SimWorld, SimFaultSweepContext> verifyInvariant,
+        SimFaultSweepOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(verifyInvariant);
+        return SimFaultSweepRunner.SweepException(
+            scenario,
+            exceptionFactory,
+            (sim, context) =>
+            {
+                verifyInvariant(sim, context);
+                return Task.CompletedTask;
+            },
+            options);
+    }
 
     /// <summary>
     /// Sweeps <paramref name="scenario"/> by throwing the exception from <paramref name="exceptionFactory"/>
@@ -269,4 +336,37 @@ public static class SimRunner
         Func<Exception, bool>? failurePredicate = null,
         SimWorldOptions? baseOptions = null)
         => SimFaultShrinker.FindShortestFailure(seedCount, scenario, startSeed, failurePredicate, baseOptions);
+
+    /// <summary>
+    /// Systematically explores interleavings of <paramref name="scenario"/> using iterative
+    /// preemption-bounded search (exploring depth <c>0, 1, ..., MaxPreemptions</c> up to
+    /// <see cref="SimScheduleExplorationOptions.MaxSchedules"/>). On the first failure, replays the
+    /// exact failing schedule with tracing enabled and throws <see cref="SimScheduleFailureException"/>
+    /// carrying a replayable <see cref="SimScheduleId"/>.
+    /// </summary>
+    public static SimScheduleExplorationResult ExploreSchedules(
+        Func<SimWorld, Task> scenario,
+        SimScheduleExplorationOptions? options = null)
+        => SimScheduleExplorer.Explore(scenario, options);
+
+    /// <summary>
+    /// Replays a single deterministic <see cref="SimScheduleId"/> with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplaySchedule(
+        SimScheduleId schedule,
+        Func<SimWorld, Task> scenario,
+        SimWorldOptions? baseOptions = null,
+        bool coalesceSimultaneousTimers = true)
+        => SimScheduleExplorer.Replay(schedule, scenario, baseOptions, coalesceSimultaneousTimers);
+
+    /// <summary>
+    /// Parses <paramref name="scheduleId"/> (e.g. <c>"s1:p1@3=1"</c>) and replays that exact schedule
+    /// with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplaySchedule(
+        string scheduleId,
+        Func<SimWorld, Task> scenario,
+        SimWorldOptions? baseOptions = null,
+        bool coalesceSimultaneousTimers = true)
+        => SimScheduleExplorer.Replay(SimScheduleId.Parse(scheduleId), scenario, baseOptions, coalesceSimultaneousTimers);
 }

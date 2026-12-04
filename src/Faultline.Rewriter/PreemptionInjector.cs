@@ -103,7 +103,7 @@ internal static class PreemptionInjector
 
         for (var i = 0; i < instructions.Count; i++)
         {
-            if (IsPreemptionTargetCall(instructions[i]))
+            if (instructions[i].OpCode == CilOpCodes.Volatile || IsPreemptionTargetCall(instructions[i]))
             {
                 matchCount++;
             }
@@ -119,16 +119,22 @@ internal static class PreemptionInjector
         var injected = 0;
         for (var i = 0; i < instructions.Count; i++)
         {
-            if (!IsPreemptionTargetCall(instructions[i]))
+            // Inject before C# volatile field accesses (volatile. ldfld / stfld / ldsfld / stsfld)
+            // as well as Interlocked, Volatile.*, Monitor.*, and System.Threading.Lock.* calls.
+            var isVolatilePrefix = instructions[i].OpCode == CilOpCodes.Volatile;
+            if (!isVolatilePrefix && !IsPreemptionTargetCall(instructions[i]))
             {
                 continue;
             }
 
             // Avoid splitting a CIL prefix (e.g., constrained., tail.) from its call instruction.
             var spliceIndex = i;
-            while (spliceIndex > 0 && IsPrefixOpCode(instructions[spliceIndex - 1].OpCode))
+            if (!isVolatilePrefix)
             {
-                spliceIndex--;
+                while (spliceIndex > 0 && IsPrefixOpCode(instructions[spliceIndex - 1].OpCode))
+                {
+                    spliceIndex--;
+                }
             }
 
             // Mutate in-place so existing branch targets and exception handler boundaries land on Sim.Yield().

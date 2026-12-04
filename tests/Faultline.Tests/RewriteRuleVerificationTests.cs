@@ -77,7 +77,7 @@ public sealed class RewriteRuleVerificationTests
             }
 
             var expectedReturn = rule.IsConstructor
-                ? rule.SourceType
+                ? FormatExpectedCtorReturnType(rule)
                 : FormatExpectedReturnType(sourceMethod.Signature!.ReturnType, rule);
 
             var actualReturn = DefaultRewriteRules.FormatTypeSignature(targetMethod.Signature!.ReturnType);
@@ -276,6 +276,19 @@ public sealed class RewriteRuleVerificationTests
             : rule.SourceParameterTypes;
 
         return [receiver, .. mappedParams];
+    }
+
+    private static string FormatExpectedCtorReturnType(RewriteRule rule)
+    {
+        if (!rule.IsGenericDeclaringType)
+        {
+            return rule.SourceType;
+        }
+
+        var declCount = rule.DeclaringGenericParameterCount > 0
+            ? rule.DeclaringGenericParameterCount
+            : rule.GenericParameterCount;
+        return $"{rule.SourceType}<{string.Join(",", Enumerable.Range(0, declCount).Select(i => $"!!{i}"))}>";
     }
 
     private static string FormatExpectedReturnType(TypeSignature returnType, RewriteRule rule)

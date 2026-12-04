@@ -25,6 +25,7 @@ public sealed class SimEngine
     private readonly SimTaskScheduler _taskScheduler;
     private readonly TaskFactory _taskFactory;
     private readonly SimLivenessCoordinator _liveness;
+    private readonly SimScheduleController? _scheduleController;
     private long _nextSequenceId;
     private int _pendingTimerCount;
     private int _pendingIoCount;
@@ -46,6 +47,9 @@ public sealed class SimEngine
             TaskContinuationOptions.None,
             _taskScheduler);
         _liveness = new SimLivenessCoordinator(this);
+        _scheduleController = options.Schedule is { } schedule
+            ? new SimScheduleController(this, schedule)
+            : null;
         AwaitFaults = new SimAwaitFaultController(this);
     }
 
@@ -74,6 +78,11 @@ public sealed class SimEngine
     public int PendingIoCount => _pendingIoCount;
 
     public bool IsQuiescent => _readyQueue.Count == 0 && _pendingIoCount == 0;
+
+    public SimScheduleId? ActiveSchedule => _scheduleController?.Schedule;
+
+    public IReadOnlyList<SimScheduleDecisionPoint> ObservedDecisionPoints
+        => _scheduleController?.ObservedPoints ?? [];
 
     internal SimWorld? World { get; set; }
 
@@ -278,6 +287,7 @@ public sealed class SimEngine
 
         try
         {
+            _scheduleController?.RecordStart();
             Task<T> rootTask;
             using (SimContext.Enter(this, host: null))
             {
@@ -323,10 +333,7 @@ public sealed class SimEngine
 
         if (_readyQueue.Count > 0)
         {
-            var index = _options.SchedulingPolicy == SimSchedulingPolicy.RandomInterleaving && _readyQueue.Count > 1
-                ? Random.NextInt(_readyQueue.Count)
-                : 0;
-
+            var index = SelectReadyIndex();
             var item = _readyQueue[index];
             _readyQueue.RemoveAt(index);
 
@@ -342,6 +349,28 @@ public sealed class SimEngine
             return true;
         }
 
+        return TryAdvanceToNextTimedEvent();
+    }
+
+    private int SelectReadyIndex()
+    {
+        if (_readyQueue.Count <= 1)
+        {
+            return 0;
+        }
+
+        if (_scheduleController is not null)
+        {
+            return _scheduleController.Choose(_readyQueue.Count, isSyncPreemption: false);
+        }
+
+        return _options.SchedulingPolicy == SimSchedulingPolicy.RandomInterleaving
+            ? Random.NextInt(_readyQueue.Count)
+            : 0;
+    }
+
+    private bool TryAdvanceToNextTimedEvent()
+    {
         while (_eventQueue.TryDequeue(out var timedEvent, out var key))
         {
             if (!timedEvent.Handle.TryConsume())
@@ -366,6 +395,13 @@ public sealed class SimEngine
                 CurrentTime = nextTime;
             }
 
+            if (_options.CoalesceSimultaneousTimers)
+            {
+                _readyQueue.Add(new ReadyItem(timedEvent.Host, timedEvent.Callback));
+                PromoteDueTimersAt(key.TimestampTicks);
+                return ExecuteNextReadyItem();
+            }
+
             StepCount++;
             ExecuteWithContext(timedEvent.Host, timedEvent.Callback);
             DrainPendingWaiters();
@@ -376,10 +412,49 @@ public sealed class SimEngine
         return false;
     }
 
+    private void PromoteDueTimersAt(long timestampTicks)
+    {
+        while (_eventQueue.TryPeek(out _, out var nextKey) && nextKey.TimestampTicks <= timestampTicks)
+        {
+            var nextEvent = _eventQueue.Dequeue();
+            if (!nextEvent.Handle.TryConsume())
+            {
+                continue;
+            }
+
+            DecrementPending(nextEvent.Handle.Kind);
+            _readyQueue.Add(new ReadyItem(nextEvent.Host, nextEvent.Callback));
+        }
+    }
+
+    private bool ExecuteNextReadyItem()
+    {
+        var index = SelectReadyIndex();
+        var item = _readyQueue[index];
+        _readyQueue.RemoveAt(index);
+
+        StepCount++;
+        ExecuteWithContext(item.Host, item.Callback);
+        DrainPendingWaiters();
+        _liveness.EvaluateProgressWatchers();
+        return true;
+    }
+
     internal void PreemptSync()
     {
         if (_readyQueue.Count == 0 || _syncPreemptionDepth >= _options.MaxSyncPreemptionDepth)
         {
+            return;
+        }
+
+        if (_scheduleController is not null)
+        {
+            var choice = _scheduleController.Choose(_readyQueue.Count + 1, isSyncPreemption: true);
+            if (choice > 0)
+            {
+                ExecutePreemptiveStep(index: choice - 1);
+            }
+
             return;
         }
 

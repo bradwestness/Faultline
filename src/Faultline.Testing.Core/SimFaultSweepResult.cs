@@ -14,22 +14,45 @@ internal static class SimFaultSweepRunner
         int? maxAwaitPoints,
         SimWorldOptions? baseOptions)
     {
-        ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(verifyCleanup);
-        if (maxAwaitPoints is <= 0)
+        return SweepCancellation(
+            scenario,
+            (sim, _) => verifyCleanup(sim),
+            new SimFaultSweepOptions
+            {
+                Seed = seed,
+                MaxAwaitPoints = maxAwaitPoints,
+                BaseOptions = baseOptions,
+                AllowScenarioCancellation = true,
+                RequireMatchingCancellationToken = false,
+            });
+    }
+
+    public static SimFaultSweepResult SweepCancellation(
+        Func<SimWorld, CancellationToken, Task> scenario,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(verifyInvariant);
+
+        var effectiveOptions = options ?? new SimFaultSweepOptions();
+        if (effectiveOptions.MaxAwaitPoints is <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxAwaitPoints), "maxAwaitPoints must be positive when specified.");
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxAwaitPoints must be positive when specified.");
         }
 
-        var totalPoints = RunCancellationPass(scenario, verifyCleanup, seed, faultPoint: 0, totalPoints: 0, baseOptions, enableTracing: false);
-        var limit = maxAwaitPoints.HasValue ? Math.Min(totalPoints, maxAwaitPoints.Value) : totalPoints;
+        var totalPoints = RunCancellationPass(scenario, verifyInvariant, effectiveOptions, faultPoint: 0, totalPoints: 0, enableTracing: false);
+        var limit = effectiveOptions.MaxAwaitPoints.HasValue
+            ? Math.Min(totalPoints, effectiveOptions.MaxAwaitPoints.Value)
+            : totalPoints;
 
         for (var n = 1; n <= limit; n++)
         {
-            RunCancellationPass(scenario, verifyCleanup, seed, faultPoint: n, totalPoints: totalPoints, baseOptions, enableTracing: false);
+            RunCancellationPass(scenario, verifyInvariant, effectiveOptions, faultPoint: n, totalPoints: totalPoints, enableTracing: false);
         }
 
-        return new SimFaultSweepResult(seed, limit, SimFaultKind.Cancellation);
+        return new SimFaultSweepResult(effectiveOptions.Seed, limit, SimFaultKind.Cancellation);
     }
 
     public static SimFaultSweepResult SweepException(
@@ -40,37 +63,60 @@ internal static class SimFaultSweepRunner
         int? maxAwaitPoints,
         SimWorldOptions? baseOptions)
     {
+        ArgumentNullException.ThrowIfNull(verifyCleanup);
+        return SweepException(
+            scenario,
+            exceptionFactory,
+            (sim, _) => verifyCleanup(sim),
+            new SimFaultSweepOptions
+            {
+                Seed = seed,
+                MaxAwaitPoints = maxAwaitPoints,
+                BaseOptions = baseOptions,
+            });
+    }
+
+    public static SimFaultSweepResult SweepException(
+        Func<SimWorld, Task> scenario,
+        Func<Exception> exceptionFactory,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions? options)
+    {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(exceptionFactory);
-        ArgumentNullException.ThrowIfNull(verifyCleanup);
-        if (maxAwaitPoints is <= 0)
+        ArgumentNullException.ThrowIfNull(verifyInvariant);
+
+        var effectiveOptions = options ?? new SimFaultSweepOptions();
+        if (effectiveOptions.MaxAwaitPoints is <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxAwaitPoints), "maxAwaitPoints must be positive when specified.");
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxAwaitPoints must be positive when specified.");
         }
 
-        var totalPoints = RunExceptionPass(scenario, exceptionFactory, verifyCleanup, seed, faultPoint: 0, totalPoints: 0, baseOptions, enableTracing: false);
-        var limit = maxAwaitPoints.HasValue ? Math.Min(totalPoints, maxAwaitPoints.Value) : totalPoints;
+        var totalPoints = RunExceptionPass(scenario, exceptionFactory, verifyInvariant, effectiveOptions, faultPoint: 0, totalPoints: 0, enableTracing: false);
+        var limit = effectiveOptions.MaxAwaitPoints.HasValue
+            ? Math.Min(totalPoints, effectiveOptions.MaxAwaitPoints.Value)
+            : totalPoints;
 
         for (var n = 1; n <= limit; n++)
         {
-            RunExceptionPass(scenario, exceptionFactory, verifyCleanup, seed, faultPoint: n, totalPoints: totalPoints, baseOptions, enableTracing: false);
+            RunExceptionPass(scenario, exceptionFactory, verifyInvariant, effectiveOptions, faultPoint: n, totalPoints: totalPoints, enableTracing: false);
         }
 
-        return new SimFaultSweepResult(seed, limit, SimFaultKind.Exception);
+        return new SimFaultSweepResult(effectiveOptions.Seed, limit, SimFaultKind.Exception);
     }
 
     private static int RunCancellationPass(
         Func<SimWorld, CancellationToken, Task> scenario,
-        Func<SimWorld, Task> verifyCleanup,
-        ulong seed,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions sweepOptions,
         int faultPoint,
         int totalPoints,
-        SimWorldOptions? baseOptions,
         bool enableTracing)
     {
+        var baseOptions = sweepOptions.BaseOptions;
         var options = (baseOptions ?? new SimWorldOptions()) with
         {
-            Seed = seed,
+            Seed = sweepOptions.Seed,
             EnableTracing = enableTracing || (baseOptions?.EnableTracing ?? false),
         };
 
@@ -90,17 +136,31 @@ internal static class SimFaultSweepRunner
         {
             world.Run(async sim =>
             {
+                Exception? surfaced = null;
+                var scenarioCanceled = false;
+
                 try
                 {
                     await scenario(sim, cts.Token);
                 }
-                catch (OperationCanceledException) when (faultPoint > 0 && cts.IsCancellationRequested)
+                catch (OperationCanceledException oce) when (IsExpectedCancellation(oce, faultPoint, cts, sweepOptions))
                 {
+                    surfaced = oce;
+                    scenarioCanceled = true;
                     sim.Trace?.Record(sim.StepCount, sim.CurrentTime, hostName: null, "fault-sweep", "observed expected cancellation");
                 }
 
                 sim.Engine.AwaitFaults.Pause();
-                await verifyCleanup(sim);
+                var context = new SimFaultSweepContext(
+                    faultPoint,
+                    totalPoints,
+                    SimFaultKind.Cancellation,
+                    sim.Engine.AwaitFaults.LastFaultSite,
+                    sim.Engine.AwaitFaults.FaultInjected,
+                    scenarioCanceled,
+                    surfaced,
+                    cts.Token);
+                await verifyInvariant(sim, context);
                 CheckForUnobservedHostFaults(sim, injectedException: null);
             });
 
@@ -109,13 +169,13 @@ internal static class SimFaultSweepRunner
         catch (Exception) when (!enableTracing)
         {
             // Replay the failing await point with tracing enabled for rich diagnostics.
-            RunCancellationPass(scenario, verifyCleanup, seed, faultPoint, totalPoints, baseOptions, enableTracing: true);
+            RunCancellationPass(scenario, verifyInvariant, sweepOptions, faultPoint, totalPoints, enableTracing: true);
             throw;
         }
         catch (Exception ex)
         {
             throw new SimFaultSweepFailureException(
-                seed,
+                sweepOptions.Seed,
                 faultPoint,
                 totalPoints,
                 SimFaultKind.Cancellation,
@@ -127,19 +187,43 @@ internal static class SimFaultSweepRunner
         }
     }
 
+    private static bool IsExpectedCancellation(
+        OperationCanceledException oce,
+        int faultPoint,
+        CancellationTokenSource sweepCts,
+        SimFaultSweepOptions sweepOptions)
+    {
+        if (faultPoint <= 0 || !sweepCts.IsCancellationRequested || !sweepOptions.AllowScenarioCancellation)
+        {
+            return false;
+        }
+
+        if (oce.CancellationToken == sweepCts.Token)
+        {
+            return true;
+        }
+
+        if (oce.CancellationToken.CanBeCanceled)
+        {
+            return false;
+        }
+
+        return !sweepOptions.RequireMatchingCancellationToken;
+    }
+
     private static int RunExceptionPass(
         Func<SimWorld, Task> scenario,
         Func<Exception> exceptionFactory,
-        Func<SimWorld, Task> verifyCleanup,
-        ulong seed,
+        Func<SimWorld, SimFaultSweepContext, Task> verifyInvariant,
+        SimFaultSweepOptions sweepOptions,
         int faultPoint,
         int totalPoints,
-        SimWorldOptions? baseOptions,
         bool enableTracing)
     {
+        var baseOptions = sweepOptions.BaseOptions;
         var options = (baseOptions ?? new SimWorldOptions()) with
         {
-            Seed = seed,
+            Seed = sweepOptions.Seed,
             EnableTracing = enableTracing || (baseOptions?.EnableTracing ?? false),
         };
 
@@ -158,6 +242,8 @@ internal static class SimFaultSweepRunner
         {
             world.Run(async sim =>
             {
+                Exception? surfaced = null;
+
                 try
                 {
                     await scenario(sim);
@@ -166,11 +252,21 @@ internal static class SimFaultSweepRunner
                     && sim.Engine.AwaitFaults.InjectedException is { } injected
                     && ContainsException(ex, injected))
                 {
+                    surfaced = ex;
                     sim.Trace?.Record(sim.StepCount, sim.CurrentTime, hostName: null, "fault-sweep", $"observed expected {injected.GetType().Name}");
                 }
 
                 sim.Engine.AwaitFaults.Pause();
-                await verifyCleanup(sim);
+                var context = new SimFaultSweepContext(
+                    faultPoint,
+                    totalPoints,
+                    SimFaultKind.Exception,
+                    sim.Engine.AwaitFaults.LastFaultSite,
+                    sim.Engine.AwaitFaults.FaultInjected,
+                    ScenarioCanceled: false,
+                    surfaced,
+                    CancellationToken.None);
+                await verifyInvariant(sim, context);
                 CheckForUnobservedHostFaults(sim, sim.Engine.AwaitFaults.InjectedException);
             });
 
@@ -178,13 +274,13 @@ internal static class SimFaultSweepRunner
         }
         catch (Exception) when (!enableTracing)
         {
-            RunExceptionPass(scenario, exceptionFactory, verifyCleanup, seed, faultPoint, totalPoints, baseOptions, enableTracing: true);
+            RunExceptionPass(scenario, exceptionFactory, verifyInvariant, sweepOptions, faultPoint, totalPoints, enableTracing: true);
             throw;
         }
         catch (Exception ex)
         {
             throw new SimFaultSweepFailureException(
-                seed,
+                sweepOptions.Seed,
                 faultPoint,
                 totalPoints,
                 SimFaultKind.Exception,

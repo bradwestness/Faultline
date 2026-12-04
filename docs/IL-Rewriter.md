@@ -19,6 +19,7 @@
 | `ThreadPool.QueueUserWorkItem(...)` (including generic `<TState>`) & `UnsafeQueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` / `UnsafeQueueUserWorkItem(...)` |
 | `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
 | `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>`/`IAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
+| `new TaskCompletionSource(TaskCreationOptions)` & `new TaskCompletionSource<T>(TaskCreationOptions)` (including `(object?, TaskCreationOptions)`) | `SimSchedulerHooks.CreateTaskCompletionSource(...)` (strips `RunContinuationsAsynchronously` during simulation) |
 | `ChannelReader<T>.ReadAllAsync(CancellationToken)` & `Task.WhenEach(...)` | `SimChannelHooks.ReadAllAsync(...)` / `WhenEach(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
@@ -51,7 +52,7 @@ Any non-rewritten vendor assembly calling `DateTime`, `DateTimeOffset`, `Stopwat
 
 ## Opt-In Synchronous Preemption Points
 
-By default, tasks only interleave at `await` boundaries. To expose races in lock-free `Volatile`/`Interlocked` state machines and `Monitor`/`Lock` acquisition order without modifying production code, opt in to injecting `Faultline.Sim.Yield()` before `Interlocked.*`, `Volatile.*`, `Monitor.Enter`/`TryEnter`/`Wait`/`Pulse*`, and `System.Threading.Lock.Enter`/`TryEnter`/`EnterScope`:
+By default, tasks only interleave at `await` boundaries. To expose races in lock-free `Volatile`/`Interlocked` state machines, C# `volatile` fields, and `Monitor`/`Lock` acquisition order without modifying production code, opt in to injecting `Faultline.Sim.Yield()` before `Interlocked.*`, `Volatile.*`, `volatile.` CIL field loads/stores, `Monitor.Enter`/`TryEnter`/`Wait`/`Pulse*`, and `System.Threading.Lock.Enter`/`TryEnter`/`EnterScope`:
 
 ```xml
 <!-- In your test .csproj -->
@@ -65,6 +66,16 @@ By default, tasks only interleave at `await` boundaries. To expose races in lock
 ```
 
 From the CLI, pass `--preempt` or `--preempt-types "TypeA;Namespace.*"` to `dotnet fl rewrite`. For hand-placed preemption points in test helpers or custom code, call `Sim.Yield()` directly (it is a no-op outside a `SimWorld`).
+
+## .NET 11 `runtime-async=on` Notes
+
+`Faultline.Rewriter` preserves `MethodImplAttributes.Async` and intercepts calls inside `.NET 11` runtime-async methods identically to state-machine async methods.
+
+However, on `.NET 11` with `<Features>runtime-async=on</Features>`, awaiting a `TaskCompletionSource` / `TaskCompletionSource<T>` created with `TaskCreationOptions.RunContinuationsAsynchronously` causes CoreCLR's `RuntimeAsyncTask` to bounce continuation dispatch onto the OS `ThreadPool` before posting back to `SimSynchronizationContext`, which can trigger false quiescence (`SimDeadlockException` / `SimLivenessException`). `Faultline.Rewriter` automatically strips `RunContinuationsAsynchronously` in all rewritten assemblies via `SimSchedulerHooks.CreateTaskCompletionSource(...)`.
+
+**Limitation for unrewritten assemblies:** Test assemblies themselves (and third-party NuGet DLLs not listed in `<FaultlineRewriteAssemblies>`) are not rewritten. If unrewritten test harness code or an unlisted dependency constructs `new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)` and awaits it inside a `net11.0` `runtime-async=on` method, either list the assembly in `<FaultlineRewriteAssemblies>`, omit `RunContinuationsAsynchronously` in test-only helpers, or use `SimSchedulerHooks.CreateTaskCompletionSource(...)` directly.
+
+**Build-time `runtime-async` mismatch check (`FLW001`):** During MSBuild post-build rewriting, `Faultline.Rewriter` compares the compiled async mode (`MethodImplAttributes.Async` vs `[AsyncStateMachineAttribute]`) of your test assembly against every rewritten `.NET 11+` assembly and emits MSBuild warning `FLW001` if one is `runtime-async=on` and the other is `runtime-async=off`. Pre-.NET 11 vendor NuGet assemblies (e.g., `net8.0` / `net10.0`) are skipped automatically to avoid false positives. Set `<FaultlineCheckRuntimeAsyncMode>false</FaultlineCheckRuntimeAsyncMode>` to opt out when intentionally testing mixed-mode builds.
 
 ## Idempotency & Pass-Through Safety
 

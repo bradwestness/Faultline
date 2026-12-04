@@ -84,3 +84,28 @@ jobs:
           dotnet pack src/Faultline.Testing/Faultline.Testing.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Analyzers/Faultline.Analyzers.csproj --configuration Release --no-build --output ./artifacts
           dotnet pack src/Faultline.Tool/Faultline.Tool.csproj --configuration Release --no-build --output ./artifacts
+
+  test-net11-state-machine:
+    name: Test (net11.0, runtime-async=off)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (runtime-async=off)
+        run: dotnet build --configuration Release --no-restore -p:FaultlineRuntimeAsync=false
+
+      - name: Test (net11.0, runtime-async=off)
+        run: dotnet test tests/Faultline.Tests/Faultline.Tests.csproj -f net11.0 --configuration Release --no-build --verbosity normal

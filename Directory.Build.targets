@@ -1,6 +1,17 @@
 <Project>
   <PropertyGroup Condition="'$(TargetFramework)' != '' And $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
+    <FaultlineRuntimeAsync Condition="'$(FaultlineRuntimeAsync)' == '' And '$(Features)' != '' And $(Features.Contains('runtime-async=off'))">false</FaultlineRuntimeAsync>
+    <FaultlineRuntimeAsync Condition="'$(FaultlineRuntimeAsync)' == ''">true</FaultlineRuntimeAsync>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' != '' And $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) And '$(FaultlineRuntimeAsync)' == 'true'">
     <Features Condition="'$(Features)' == ''">runtime-async=on</Features>
     <Features Condition="'$(Features)' != '' And !$(Features.Contains('runtime-async='))">$(Features);runtime-async=on</Features>
+    <DefineConstants>$(DefineConstants);RUNTIME_ASYNC</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' != '' And $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) And '$(FaultlineRuntimeAsync)' == 'false'">
+    <Features Condition="'$(Features)' == ''">runtime-async=off</Features>
+    <Features Condition="'$(Features)' != '' And !$(Features.Contains('runtime-async='))">$(Features);runtime-async=off</Features>
   </PropertyGroup>
 </Project>

@@ -152,6 +152,10 @@ public static class DefaultRewriteRules
         GenericTypeInstanceCall("System.Threading.Tasks.ValueTask`1", "ConfigureAwait", 1, ["System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait", isValueTypeReceiver: true),
         GenericCall("System.Threading.Tasks.TaskAsyncEnumerableExtensions", "ConfigureAwait", 1, ["System.Collections.Generic.IAsyncEnumerable`1<!!0>", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
         Call("System.Threading.Tasks.TaskAsyncEnumerableExtensions", "ConfigureAwait", ["System.IAsyncDisposable", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "ConfigureAwait"),
+        Ctor("System.Threading.Tasks.TaskCompletionSource", ["System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "CreateTaskCompletionSource"),
+        Ctor("System.Threading.Tasks.TaskCompletionSource", ["System.Object", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "CreateTaskCompletionSource"),
+        GenericTypeCtor("System.Threading.Tasks.TaskCompletionSource`1", 1, ["System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "CreateTaskCompletionSource"),
+        GenericTypeCtor("System.Threading.Tasks.TaskCompletionSource`1", 1, ["System.Object", "System.Threading.Tasks.TaskCreationOptions"], "Faultline.Interception.SimSchedulerHooks", "CreateTaskCompletionSource"),
         GenericTypeInstanceCall("System.Threading.Channels.ChannelReader`1", "ReadAllAsync", 1, ["System.Threading.CancellationToken"], "Faultline.Interception.SimChannelHooks", "ReadAllAsync"),
         Call("System.Threading.Tasks.Task", "WhenEach", ["System.Collections.Generic.IEnumerable`1<System.Threading.Tasks.Task>"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
         Call("System.Threading.Tasks.Task", "WhenEach", ["System.Threading.Tasks.Task[]"], "Faultline.Interception.SimChannelHooks", "WhenEach"),
@@ -379,4 +383,12 @@ public static class DefaultRewriteRules
         string targetType,
         string targetMethod)
         => new(sourceType, ".ctor", paramTypes, GenericParameterCount: 0, IsConstructor: true, IsInstanceMethod: false, targetType, targetMethod);
+
+    private static RewriteRule GenericTypeCtor(
+        string sourceType,
+        int declaringGenericParamCount,
+        ImmutableArray<string> paramTypes,
+        string targetType,
+        string targetMethod)
+        => new(sourceType, ".ctor", paramTypes, declaringGenericParamCount, IsConstructor: true, IsInstanceMethod: false, targetType, targetMethod, IsGenericDeclaringType: true, DeclaringGenericParameterCount: declaringGenericParamCount);
 }

@@ -95,6 +95,62 @@ SimRunner.SweepException(
 
 On the first failure, Faultline replays that exact `(seed, N)` with tracing enabled and throws `SimFaultSweepFailureException` with the failing `FaultPoint`, `AwaitSite`, and trace tail.
 
+### Guarding Against Swallowed or Misattributed Cancellations
+
+`SweepCancellation` always rejects an escaping `OperationCanceledException` whose `CancellationToken` is a *different* cancelable token than the sweep's injected token (for example, a single-flight bug where cancelling one waiter also cancels a shared `CancellationTokenSource` and causes a survivor task to throw from `finally`).
+
+When a scenario is designed to absorb the targeted caller's cancellation locally and verify that sibling/survivor tasks still succeed, pass `SimFaultSweepOptions` with `AllowScenarioCancellation = false` and inspect `SimFaultSweepContext` inside `verifyInvariant`:
+
+```csharp
+SimRunner.SweepCancellation(
+    scenario: async (sim, callerCt) => await RunSingleFlightWithSurvivorAsync(sim, callerCt),
+    verifyInvariant: (_, ctx) =>
+    {
+        Assert.False(ctx.ScenarioCanceled);
+        Assert.True(survivorCompleted);
+        Assert.Equal(1, fetchCount);
+    },
+    options: new SimFaultSweepOptions
+    {
+        Seed = 17,
+        AllowScenarioCancellation = false,
+        RequireMatchingCancellationToken = true,
+    });
+```
+
+## Systematic Schedule Exploration (`ExploreSchedules`)
+
+Random multi-seed exploration (`SimRunner.Explore`) is fast and great for broad multi-host chaos, long timelines, and randomized network/disk fault profiles. However, tight lock-free races (such as a split `Volatile.Read` / `Volatile.Write` vs `Interlocked.Exchange` arbitration between two concurrent paths) can be missed by random seeds unless timing is hand-arranged.
+
+Use `SimRunner.ExploreSchedules` to systematically enumerate interleavings via **iterative preemption-bounded search** over depth `0, 1, ..., MaxPreemptions`:
+
+```csharp
+using Faultline.Testing;
+
+var result = SimRunner.ExploreSchedules(
+    scenario: async sim => await RunWatchdogRaceAsync(sim),
+    options: new SimScheduleExplorationOptions
+    {
+        Seed = 1,
+        MaxPreemptions = 2,
+        MaxSchedules = 1_000,
+    });
+```
+
+`ExploreSchedules` enables `SimWorldOptions.CoalesceSimultaneousTimers = true` by default so tasks whose timers expire at the exact same virtual timestamp enter the ready queue together and interleave at `await` and `Sim.Yield()` preemption points without hand-crafted timing offsets. On failure, it throws `SimScheduleFailureException` containing a compact, replayable `SimScheduleId` (for example `s1:p1@3=1`, also recorded in `SimTrace`) that you can replay deterministically with:
+
+```csharp
+SimRunner.ReplaySchedule("s1:p1@3=1", async sim => await RunWatchdogRaceAsync(sim));
+```
+
+### Cost Model, Budget Cap & Choosing Between `ExploreSchedules` and `Explore`
+
+- **Schedule count:** Depth `0` runs `1` baseline schedule. Depth `1` explores `O(D * (B - 1))` schedules, and depth `k` explores `O(C(D, k) * (B - 1)^k)` schedules, where `D` is the number of branching scheduling decision points (`>= 2` ready tasks) and `B` is the average branching factor. In practice, most concurrency bugs (including check-then-act and split read/write races) surface at `MaxPreemptions = 1` or `2`.
+- **Budget cap (`MaxSchedules`):** Defaults to `1_000` schedules to bound CI runtime. If the cap is reached mid-search, `ExploreSchedules` stops cleanly and sets `result.BudgetExhausted = true` along with `result.HighestCompletedPreemptionDepth` (the highest depth `k` fully exhausted before the cap). Set `ThrowOnBudgetExhausted = true` if you want CI to fail whenever a focused test's state space exceeds its budget.
+- **When to use `ExploreSchedules` vs `Explore` (seeds):**
+  - Use **`ExploreSchedules`** (`MaxPreemptions = 1..2`, scoped `<FaultlinePreemptionTypes>`) for focused concurrency primitives, state machines, watchdogs, single-flight caches, and lock-free arbitration where you want systematic coverage of interleavings without hand-arranging delays.
+  - Use **`Explore` / `ExploreWithSchedule`** (50–1,000+ seeds) for end-to-end distributed scenarios with large state spaces, random packet drops, clock drift, disk faults, and long timelines where exhaustive preemption search would quickly hit `MaxSchedules`.
+
 ## Seed Shrinking & Minimal Repro Timelines
 
 When a long chaos schedule or multi-seed exploration fails, use `SimRunner.ShrinkFaultSchedule` (delta debugging / `ddmin`) to strip away irrelevant faults and `SimRunner.FindShortestFailure` to locate the shortest failing seed:

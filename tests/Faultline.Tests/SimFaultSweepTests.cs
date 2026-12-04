@@ -86,7 +86,7 @@ public sealed class SimFaultSweepTests
         Assert.NotNull(ex.AwaitSite);
         Assert.Contains("host=world", ex.AwaitSite, StringComparison.Ordinal);
         Assert.Contains("site=", ex.AwaitSite, StringComparison.Ordinal);
-#if !NET11_0_OR_GREATER
+#if !RUNTIME_ASYNC
         Assert.Contains("SweepCancellation_LeakedLeaseOnCancellation", ex.AwaitSite, StringComparison.Ordinal);
 #endif
         Assert.NotNull(ex.TraceTail);
@@ -335,5 +335,331 @@ public sealed class SimFaultSweepTests
         Assert.Throws<ArgumentNullException>(() => world.Engine.AwaitFaults.InjectCancellationAt(1, null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => world.Engine.AwaitFaults.InjectExceptionAt(0, () => new IOException()));
         Assert.Throws<ArgumentNullException>(() => world.Engine.AwaitFaults.InjectExceptionAt(1, null!));
+
+        Assert.Throws<ArgumentNullException>(() =>
+            SimRunner.SweepCancellation((_, _) => Task.CompletedTask, (Action<SimWorld, SimFaultSweepContext>)null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            SimRunner.SweepCancellation((_, _) => Task.CompletedTask, (Func<SimWorld, SimFaultSweepContext, Task>)null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SimRunner.SweepCancellation(
+                (_, _) => Task.CompletedTask,
+                (_, _) => { },
+                new SimFaultSweepOptions { MaxAwaitPoints = 0 }));
+
+        Assert.Throws<ArgumentNullException>(() =>
+            SimRunner.SweepException(_ => Task.CompletedTask, () => new IOException(), (Action<SimWorld, SimFaultSweepContext>)null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            SimRunner.SweepException(_ => Task.CompletedTask, () => new IOException(), (Func<SimWorld, SimFaultSweepContext, Task>)null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SimRunner.SweepException(
+                _ => Task.CompletedTask,
+                () => new IOException(),
+                (_, _) => { },
+                new SimFaultSweepOptions { MaxAwaitPoints = 0 }));
+    }
+
+    [Fact]
+    public void SweepCancellation_SingleFlightBugCancelsForeignSharedToken_CaughtEvenOnLegacyOverload()
+    {
+        // Reproduces single-flight mutation A: cancelling caller 1 also cancels the shared flight's
+        // own CancellationTokenSource, so the survivor task throws OperationCanceledException with
+        // the foreign shared token from a finally block.
+        var ex = Assert.Throws<SimFaultSweepFailureException>(() =>
+        {
+            SimRunner.SweepCancellation(
+                scenario: async (sim, callerCt) =>
+                {
+                    await RunSingleFlightScenarioAsync(sim, SingleFlightMode.BuggyCancelSharedToken, callerCt);
+                },
+                verifyCleanup: _ => { },
+                seed: 1);
+        });
+
+        Assert.Equal(SimFaultKind.Cancellation, ex.FaultKind);
+        Assert.True(ex.FaultPoint >= 1);
+        Assert.IsAssignableFrom<OperationCanceledException>(ex.InnerException);
+    }
+
+    [Fact]
+    public void SweepCancellation_SingleFlightBugLeaksCallerToken_CaughtWithAllowScenarioCancellationFalse()
+    {
+        // Reproduces single-flight mutation B: the shared flight mistakenly captures caller 1's
+        // CancellationToken directly, so the survivor throws OCE carrying callerCt itself.
+        // Setting AllowScenarioCancellation = false requires the scenario to absorb caller 1's
+        // cancellation locally and verify survivor completion.
+        var ex = Assert.Throws<SimFaultSweepFailureException>(() =>
+        {
+            SimRunner.SweepCancellation(
+                scenario: async (sim, callerCt) =>
+                {
+                    await RunSingleFlightScenarioAsync(sim, SingleFlightMode.BuggyLeakCallerToken, callerCt);
+                },
+                verifyInvariant: (_, _) => { },
+                options: new SimFaultSweepOptions
+                {
+                    Seed = 1,
+                    AllowScenarioCancellation = false,
+                });
+        });
+
+        Assert.Equal(SimFaultKind.Cancellation, ex.FaultKind);
+        Assert.True(ex.FaultPoint >= 1);
+        Assert.IsAssignableFrom<OperationCanceledException>(ex.InnerException);
+    }
+
+    [Fact]
+    public void SweepCancellation_SingleFlightBugLeaksCallerToken_CanAlsoBeRejectedViaContextMetadata()
+    {
+        var ex = Assert.Throws<SimFaultSweepFailureException>(() =>
+        {
+            SimRunner.SweepCancellation(
+                scenario: async (sim, callerCt) =>
+                {
+                    await RunSingleFlightScenarioAsync(sim, SingleFlightMode.BuggyLeakCallerToken, callerCt);
+                },
+                verifyInvariant: (_, ctx) =>
+                {
+                    if (ctx.ScenarioCanceled)
+                    {
+                        throw new InvalidOperationException(
+                            $"Scenario unexpectedly escaped with {ctx.SurfacedException?.GetType().Name} at await #{ctx.FaultPoint}.");
+                    }
+                },
+                options: new SimFaultSweepOptions
+                {
+                    Seed = 1,
+                    AllowScenarioCancellation = true,
+                });
+        });
+
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
+        Assert.Contains("Scenario unexpectedly escaped", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SweepCancellation_CleanSingleFlight_PassesEveryAwaitPointWithStrictOptionsAndReplay()
+    {
+        static (int TestedPoints, int CanceledCount, int TotalFetches) RunCleanSweep()
+        {
+            var observedFetches = 0;
+            var totalFetches = 0;
+            var canceledPoints = 0;
+            var survivorCompleted = false;
+
+            var result = SimRunner.SweepCancellation(
+                scenario: async (sim, callerCt) =>
+                {
+                    observedFetches = 0;
+                    survivorCompleted = false;
+
+                    var outcome = await RunSingleFlightScenarioAsync(sim, SingleFlightMode.Correct, callerCt);
+                    observedFetches = outcome.FetchCount;
+                    survivorCompleted = outcome.SurvivorCompleted;
+                },
+                verifyInvariant: (_, ctx) =>
+                {
+                    Assert.Equal(SimFaultKind.Cancellation, ctx.FaultKind);
+                    Assert.False(ctx.ScenarioCanceled);
+                    Assert.Null(ctx.SurfacedException);
+                    Assert.True(survivorCompleted, $"Survivor must complete at await #{ctx.FaultPoint}.");
+                    Assert.Equal(1, observedFetches);
+                    totalFetches += observedFetches;
+                    if (ctx.FaultInjected)
+                    {
+                        Assert.True(ctx.SweepCancellationToken.IsCancellationRequested);
+                        canceledPoints++;
+                    }
+                },
+                options: new SimFaultSweepOptions
+                {
+                    Seed = 17,
+                    AllowScenarioCancellation = false,
+                    RequireMatchingCancellationToken = true,
+                });
+
+            return (result.TestedPoints, canceledPoints, totalFetches);
+        }
+
+        var first = RunCleanSweep();
+        var second = RunCleanSweep();
+
+        Assert.True(first.TestedPoints >= 2, $"Expected >= 2 await points, got {first.TestedPoints}");
+        Assert.True(first.CanceledCount >= 1);
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void SweepCancellation_RequireMatchingCancellationToken_DistinguishesTokenlessOce()
+    {
+        // Token-less OperationCanceledException is rejected when RequireMatchingCancellationToken = true.
+        var ex = Assert.Throws<SimFaultSweepFailureException>(() =>
+        {
+            SimRunner.SweepCancellation(
+                scenario: async (sim, ct) =>
+                {
+                    try
+                    {
+                        await sim.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+                        await sim.DelayAsync(TimeSpan.FromMilliseconds(10), ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw new OperationCanceledException("tokenless rethrow");
+                    }
+                },
+                verifyInvariant: (_, _) => { },
+                options: new SimFaultSweepOptions
+                {
+                    Seed = 5,
+                    AllowScenarioCancellation = true,
+                    RequireMatchingCancellationToken = true,
+                });
+        });
+
+        Assert.IsType<OperationCanceledException>(ex.InnerException);
+
+        // Opting out of strict token matching accepts token-less OCE while still reporting it in context.
+        var sawTokenless = false;
+        var result = SimRunner.SweepCancellation(
+            scenario: async (sim, ct) =>
+            {
+                try
+                {
+                    await sim.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+                    await sim.DelayAsync(TimeSpan.FromMilliseconds(10), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new OperationCanceledException("tokenless rethrow");
+                }
+            },
+            verifyInvariant: async (sim, ctx) =>
+            {
+                await sim.WaitForQuiescenceAsync();
+                if (ctx.ScenarioCanceled)
+                {
+                    sawTokenless = true;
+                    Assert.NotNull(ctx.SurfacedException);
+                }
+            },
+            options: new SimFaultSweepOptions
+            {
+                Seed = 5,
+                AllowScenarioCancellation = true,
+                RequireMatchingCancellationToken = false,
+            });
+
+        Assert.True(result.TestedPoints >= 1);
+        Assert.True(sawTokenless);
+    }
+
+    [Fact]
+    public void SweepException_ContextOverloads_ReportFaultMetadata()
+    {
+        var injectedPoints = 0;
+
+        var syncResult = SimRunner.SweepException(
+            scenario: async sim =>
+            {
+                await sim.YieldAsync();
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(5));
+            },
+            exceptionFactory: () => new IOException("disk glitch"),
+            verifyInvariant: (_, ctx) =>
+            {
+                Assert.Equal(SimFaultKind.Exception, ctx.FaultKind);
+                Assert.False(ctx.ScenarioCanceled);
+                if (ctx.FaultPoint > 0 && ctx.FaultInjected)
+                {
+                    injectedPoints++;
+                    Assert.IsType<IOException>(ctx.SurfacedException);
+                    Assert.NotNull(ctx.AwaitSite);
+                }
+            },
+            options: new SimFaultSweepOptions { Seed = 19 });
+
+        Assert.True(syncResult.TestedPoints >= 2);
+        Assert.Equal(syncResult.TestedPoints, injectedPoints);
+
+        var asyncResult = SimRunner.SweepException(
+            scenario: async sim =>
+            {
+                await sim.DelayAsync(TimeSpan.FromMilliseconds(5));
+            },
+            exceptionFactory: () => new IOException("transient"),
+            verifyInvariant: async (sim, ctx) =>
+            {
+                await sim.WaitForQuiescenceAsync();
+                Assert.Equal(SimFaultKind.Exception, ctx.FaultKind);
+            },
+            options: new SimFaultSweepOptions { Seed = 19, MaxAwaitPoints = 1 });
+
+        Assert.Equal(1, asyncResult.TestedPoints);
+    }
+
+    private enum SingleFlightMode
+    {
+        Correct,
+        BuggyCancelSharedToken,
+        BuggyLeakCallerToken,
+    }
+
+    private static async Task<(int FetchCount, bool SurvivorCompleted)> RunSingleFlightScenarioAsync(
+        SimWorld sim,
+        SingleFlightMode mode,
+        CancellationToken callerCt)
+    {
+        var fetchCount = 0;
+        using var sharedCts = new CancellationTokenSource();
+        var sharedToken = mode == SingleFlightMode.BuggyLeakCallerToken ? callerCt : sharedCts.Token;
+
+        async Task<string> SharedFetchAsync()
+        {
+            fetchCount++;
+            // Two awaits so cancellation injected after the first await catches the shared flight mid-flight.
+            await sim.DelayAsync(TimeSpan.FromMilliseconds(5), sharedToken);
+            await sim.DelayAsync(TimeSpan.FromMilliseconds(15), sharedToken);
+            return "value";
+        }
+
+        Task<string>? inFlight = null;
+
+        async Task<string> GetOrJoinAsync(CancellationToken ct)
+        {
+            inFlight ??= SharedFetchAsync();
+            try
+            {
+                return await inFlight.WaitAsync(ct);
+            }
+            catch (OperationCanceledException) when (mode == SingleFlightMode.BuggyCancelSharedToken)
+            {
+                // Bug mutation: cancelling one waiter also cancels the shared flight!
+                sharedCts.Cancel();
+                throw;
+            }
+        }
+
+        var caller1Task = GetOrJoinAsync(callerCt);
+        var survivorTask = GetOrJoinAsync(CancellationToken.None);
+
+        var survivorCompleted = false;
+        try
+        {
+            try
+            {
+                _ = await caller1Task;
+            }
+            catch (OperationCanceledException) when (callerCt.IsCancellationRequested)
+            {
+                // Caller 1 is allowed to cancel cleanly.
+            }
+        }
+        finally
+        {
+            var value = await survivorTask;
+            survivorCompleted = value == "value";
+        }
+
+        return (fetchCount, survivorCompleted);
     }
 }

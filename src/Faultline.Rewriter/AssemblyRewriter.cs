@@ -281,7 +281,7 @@ public sealed class AssemblyRewriter
         if (instruction.Operand is MethodSpecification { Method: { } genericBase } methodSpec)
         {
             if (genericBase.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericSpecDecl }
-                && TryBuildGenericDeclaringKey(genericBase, genericSpecDecl, methodSpec.Signature?.TypeArguments.Count ?? 0, out var combinedKey)
+                && TryBuildGenericDeclaringKey(genericBase, genericSpecDecl, methodSpec.Signature?.TypeArguments.Count ?? 0, isConstructor: false, out var combinedKey)
                 && rules.TryGetValue(combinedKey, out var combinedTarget)
                 && IsOpCodeAllowed(instruction.OpCode, combinedTarget.CallvirtOnly))
             {
@@ -310,9 +310,8 @@ public sealed class AssemblyRewriter
             return false;
         }
 
-        if (!isNewObj
-            && methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
-            && TryBuildGenericDeclaringKey(methodRef, genericDecl, methodGenericArity: 0, out var genericKey)
+        if (methodRef.DeclaringType is TypeSpecification { Signature: GenericInstanceTypeSignature genericDecl }
+            && TryBuildGenericDeclaringKey(methodRef, genericDecl, methodGenericArity: 0, isConstructor: isNewObj, out var genericKey)
             && rules.TryGetValue(genericKey, out var genericTarget)
             && IsOpCodeAllowed(instruction.OpCode, genericTarget.CallvirtOnly))
         {
@@ -427,6 +426,7 @@ public sealed class AssemblyRewriter
         IMethodDefOrRef methodRef,
         GenericInstanceTypeSignature genericDecl,
         int methodGenericArity,
+        bool isConstructor,
         out RuleKey key)
     {
         if (methodRef.Name is null || methodRef.Signature is null || genericDecl.GenericType is null)
@@ -441,7 +441,7 @@ public sealed class AssemblyRewriter
             methodRef.Name.Value,
             paramKey,
             genericDecl.TypeArguments.Count + methodGenericArity,
-            IsConstructor: false);
+            IsConstructor: isConstructor);
         return true;
     }
 

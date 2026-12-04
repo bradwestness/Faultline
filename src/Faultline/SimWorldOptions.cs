@@ -48,6 +48,21 @@ public sealed record SimWorldOptions
     public SimSchedulingPolicy SchedulingPolicy { get; init; } = SimSchedulingPolicy.RandomInterleaving;
 
     /// <summary>
+    /// Optional scripted schedule override (produced by bounded-preemption schedule exploration
+    /// or parsed via <see cref="SimScheduleId.Parse(string)"/>). When set, <see cref="SimEngine"/>
+    /// replays the exact scheduling decisions in this schedule and records all observed branching points.
+    /// </summary>
+    public SimScheduleId? Schedule { get; init; }
+
+    /// <summary>
+    /// When <see langword="true"/>, advancing virtual time promotes all timers sharing the next
+    /// due timestamp into the ready queue simultaneously so co-timed tasks can interleave at
+    /// <see cref="Sim.Yield"/> preemption points. Defaults to <see langword="false"/> to preserve
+    /// existing seed schedules; enabled by default in bounded-preemption exploration.
+    /// </summary>
+    public bool CoalesceSimultaneousTimers { get; init; }
+
+    /// <summary>
     /// When enabled, records a bounded timeline of host, timer, and network events on <see cref="SimWorld.Trace"/>.
     /// </summary>
     public bool EnableTracing { get; init; }

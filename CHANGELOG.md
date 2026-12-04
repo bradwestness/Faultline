@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
+### Added
+- **Strict Cancellation-Sweep Filtering & Per-Pass Metadata (`SimFaultSweepOptions` / `SimFaultSweepContext`):** Added additive `SimRunner.SweepCancellation` and `SimRunner.SweepException` overloads accepting `SimFaultSweepOptions` (`AllowScenarioCancellation`, `RequireMatchingCancellationToken`) and `SimFaultSweepContext` (`FaultPoint`, `TotalAwaitPoints`, `AwaitSite`, `FaultInjected`, `ScenarioCanceled`, `SurfacedException`, `SweepCancellationToken`), forwarded through `Faultline.Testing`.
+- **Bounded-Preemption Schedule Exploration (`SimRunner.ExploreSchedules` & `SimScheduleId`):** Added iterative preemption-bounded schedule search (`SimRunner.ExploreSchedules`, `SimRunner.ReplaySchedule`, `SimScheduleExplorationOptions`, `SimScheduleExplorationResult`, `SimScheduleFailureException`, `SimScheduleId`) with replayable schedule IDs (e.g. `s1:p1@3=1`) in failure exceptions and `SimTrace`, configurable `MaxPreemptions` and `MaxSchedules` budget caps (`BudgetExhausted`, `HighestCompletedPreemptionDepth`, `ThrowOnBudgetExhausted`), and opt-in `SimWorldOptions.CoalesceSimultaneousTimers` (enabled by default in `ExploreSchedules`) so co-timed tasks interleave at preemption points without hand-arranged timing.
+- **C# `volatile` Field Preemption Injection:** Extended `Faultline.Rewriter`'s opt-in preemption injector (`FaultlinePreemptionTypes` / `FaultlineInjectPreemptionPoints`) to also inject `Sim.Yield()` before C# `volatile` field loads/stores (`volatile.` CIL prefix) in addition to `Interlocked`, `Volatile`, `Monitor`, and `System.Threading.Lock`.
+- **Deterministic `TaskCompletionSource` `RunContinuationsAsynchronously` Stripping for `.NET 11` Runtime Async:** Added `SimSchedulerHooks.CreateTaskCompletionSource` and `Faultline.Rewriter` rules for all 4 `TaskCompletionSource` / `TaskCompletionSource<T>` constructors taking `TaskCreationOptions`, stripping `TaskCreationOptions.RunContinuationsAsynchronously` during simulation (passing through unchanged outside simulation). Prevents CoreCLR's `.NET 11` `runtime-async=on` `RuntimeAsyncTask` continuations from bouncing onto the OS `ThreadPool` before posting back to `SimSynchronizationContext`.
+- **Dual `.NET 11` Compilation Matrix (`runtime-async=on` & `runtime-async=off`), Build-Time Mismatch Warning (`FLW001`), & Roslyn Advisory (`FL0008`):** Added `<FaultlineRuntimeAsync>` MSBuild toggle and `RUNTIME_ASYNC` define constant in `Directory.Build.targets`, a self-verifying `MethodImplAttributes.Async` guard test, a parallel `test-net11-state-machine` CI job covering `net11.0` with `runtime-async=off`, `RuntimeAsyncModeInspector` (`--check-runtime-async` / `<FaultlineCheckRuntimeAsyncMode>`) in `Faultline.Rewriter` emitting MSBuild warning `FLW001` on test/subject `runtime-async` mismatches (ignoring pre-.NET 11 vendor NuGet DLLs), and Roslyn analyzer `FL0008` (`Info`, `RuntimeAsyncHazardAnalyzer`) flagging `new TaskCompletionSource(..., TaskCreationOptions.RunContinuationsAsynchronously)` in unrewritten `runtime-async=on` test assemblies referencing `Faultline`.
+
+### Fixed
+- **Swallowed Foreign-Token Cancellations in `SweepCancellation`:** `SimRunner.SweepCancellation` (including existing 1.x overloads) now rejects any escaping `OperationCanceledException` whose `CancellationToken` is a different cancelable token than the sweep's injected token (for example, a single-flight bug where cancelling one waiter also cancels a shared `CancellationTokenSource` and causes a survivor task to throw from `finally`), preventing false-green sweeps.
+
 ## [1.3.0] - 2026-12-03
 
 ### Added
@@ -93,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/bradwestness/Faultline/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/bradwestness/Faultline/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/bradwestness/Faultline/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/bradwestness/Faultline/compare/v1.0.0...v1.1.0
