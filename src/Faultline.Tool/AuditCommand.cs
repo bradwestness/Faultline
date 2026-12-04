@@ -89,11 +89,23 @@ public static class AuditCommand
 
         if (!vendorHints.IsEmpty)
         {
-            output.WriteLine($"Vendor / Referenced Assembly Hints ({vendorHints.Length} assembly/assemblies reading wall time):");
+            output.WriteLine($"Vendor / Referenced Assembly Hints ({vendorHints.Length} assembly/assemblies with wall-time or seeded-Random calls):");
             foreach (var hint in vendorHints)
             {
-                output.WriteLine($"  {hint.FileName} — {hint.WallTimeCallCount} wall-time call site(s) ({string.Join(", ", hint.DistinctApis)})");
-                output.WriteLine($"    Hint: add '{hint.AssemblyName}' to <FaultlineRewriteAssemblies> if simulated code depends on its time/expiration behavior.");
+                if (hint.WallTimeCallCount > 0)
+                {
+                    output.WriteLine($"  {hint.FileName} — {hint.WallTimeCallCount} wall-time call site(s) ({string.Join(", ", hint.DistinctApis)})");
+                    output.WriteLine($"    Hint: add '{hint.AssemblyName}' to <FaultlineRewriteAssemblies> if simulated code depends on its time/expiration behavior.");
+                }
+                else
+                {
+                    output.WriteLine($"  {hint.FileName} — {hint.SeededRandomCallCount} seeded 'new Random(int)' call site(s)");
+                }
+
+                if (hint.SeededRandomCallCount > 0)
+                {
+                    output.WriteLine($"    Hint: found {hint.SeededRandomCallCount} seeded 'new Random(int)' call(s); set <FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom> (and include '{hint.AssemblyName}' in <FaultlineRewriteAssemblies>) if it caches Random instances across simulation runs.");
+                }
             }
         }
     }

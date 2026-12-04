@@ -22,7 +22,7 @@
 | `new TaskCompletionSource(TaskCreationOptions)` & `new TaskCompletionSource<T>(TaskCreationOptions)` (including `(object?, TaskCreationOptions)`) | `SimSchedulerHooks.CreateTaskCompletionSource(...)` (strips `RunContinuationsAsynchronously` during simulation) |
 | `ChannelReader<T>.ReadAllAsync(CancellationToken)` & `Task.WhenEach(...)` | `SimChannelHooks.ReadAllAsync(...)` / `WhenEach(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
-| `new Random()` (parameterless) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) |
+| `new Random()` (parameterless) & opt-in `new Random(int)` (`<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>`) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) / `CreateRandom(int)` (`SeededAmbientSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
 | `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
 | `new HttpClient()`, `new SocketsHttpHandler()`, `new HttpClientHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` / `CreateHttpClientHandler()` |
@@ -37,18 +37,20 @@ By default, `Faultline.Rewriter` only rewrites assemblies explicitly listed in `
 ```xml
 <!-- In your test .csproj -->
 <PropertyGroup>
-  <FaultlineRewriteAssemblies>MyProductionAssembly;ZiggyCreatures.FusionCache</FaultlineRewriteAssemblies>
+  <FaultlineRewriteAssemblies>MyProductionAssembly;ZiggyCreatures.FusionCache;Microsoft.Extensions.Caching.Memory</FaultlineRewriteAssemblies>
+  <!-- Opt in when a rewritten library caches new Random(int) in [ThreadStatic]/static fields (e.g. FusionCache's ConcurrentRandom): -->
+  <FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>
 </PropertyGroup>
 ```
 
-To discover which referenced/vendor DLLs in your test output directory read wall-clock time or timers, run `dotnet fl audit` with `--assemblies` pointing at your build output directory (or inspect an individual DLL with `dotnet fl inspect`):
+To discover which referenced/vendor DLLs in your test output directory read wall-clock time, timers, or seeded `new Random(int)`, run `dotnet fl audit` with `--assemblies` pointing at your build output directory (or inspect an individual DLL with `dotnet fl inspect`):
 
 ```bash
 dotnet fl audit ./src --assemblies ./tests/MyApp.Tests/bin/Debug/net10.0
 dotnet fl inspect ./tests/MyApp.Tests/bin/Debug/net10.0/ZiggyCreatures.FusionCache.dll
 ```
 
-Any non-rewritten vendor assembly calling `DateTime`, `DateTimeOffset`, `Stopwatch`, `TimeProvider`, `Task.Delay`, `PeriodicTimer`, `Timer`, or `CancellationTokenSource` timers is flagged with an advisory hint showing the exact assembly name to add to `<FaultlineRewriteAssemblies>`.
+Any non-rewritten vendor or `Microsoft.Extensions.*` assembly calling `DateTime`, `DateTimeOffset`, `Stopwatch`, `TimeProvider`, `Task.Delay`, `PeriodicTimer`, `Timer`, `CancellationTokenSource` timers, or `new Random(int)` is flagged with an advisory hint showing the exact assembly name to add to `<FaultlineRewriteAssemblies>` (and `<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>` when seeded `Random` constructors are present).
 
 ## Opt-In Synchronous Preemption Points
 

@@ -8,13 +8,14 @@ dotnet tool install --global Faultline.Tool
 
 ## Commands
 
-### `dotnet fl audit <path> [--format text|json]`
+### `dotnet fl audit <path> [--format text|json] [--assemblies <bin-dir>]`
 
-Scans a C# file or directory (skipping `bin/` and `obj/`) with `Faultline.Analyzers` (`FL0001`–`FL0007`) to report non-deterministic escapes—without adding any NuGet packages to the target codebase. Returns exit code `0` if clean, `1` if findings are reported.
+Scans a C# file or directory (skipping `bin/` and `obj/`) with `Faultline.Analyzers` (`FL0001`–`FL0008`) to report non-deterministic escapes—without adding any NuGet packages to the target codebase. When `--assemblies <bin-dir>` is provided, also scans non-rewritten referenced/vendor DLLs (including `Microsoft.Extensions.*` libraries like `Microsoft.Extensions.Caching.Memory`) for wall-time calls and seeded `new Random(int)` constructors. Returns exit code `0` if clean, `1` if findings are reported.
 
 ```bash
 dotnet fl audit ./src
 dotnet fl audit ./src --format json
+dotnet fl audit ./src --assemblies ./tests/MyApp.Tests/bin/Release/net10.0
 ```
 
 ### `dotnet fl inspect <assembly.dll>`
@@ -25,7 +26,7 @@ Performs a read-only dry-run IL scan of a compiled `.NET` assembly and lists eve
 dotnet fl inspect ./bin/Release/net10.0/MyService.dll
 ```
 
-### `dotnet fl rewrite --faultline <Faultline.dll> [--dir <dir>] [--assemblies <a;b>] [--file <dll>]`
+### `dotnet fl rewrite --faultline <Faultline.dll> [--dir <dir>] [--assemblies <a;b>] [--file <dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--rewrite-seeded-random] [--check-runtime-async <TestAssembly.dll>]`
 
 Runs `Faultline.Rewriter` standalone for custom build or CI pipelines.
 

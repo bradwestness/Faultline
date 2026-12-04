@@ -12,7 +12,8 @@ public sealed record VendorAssemblyHint(
     string AssemblyName,
     string FileName,
     int WallTimeCallCount,
-    ImmutableArray<string> DistinctApis);
+    ImmutableArray<string> DistinctApis,
+    int SeededRandomCallCount = 0);
 
 public static class InspectCommand
 {
@@ -21,7 +22,15 @@ public static class InspectCommand
     private static readonly ImmutableArray<string> ExcludedPrefixes =
     [
         "System.",
-        "Microsoft.",
+        "Microsoft.Build",
+        "Microsoft.CodeAnalysis",
+        "Microsoft.CSharp",
+        "Microsoft.DiaSymReader",
+        "Microsoft.NET.",
+        "Microsoft.TestPlatform",
+        "Microsoft.VisualBasic",
+        "Microsoft.VisualStudio",
+        "Microsoft.Win32.",
         "Faultline",
         "AsmResolver",
         "xunit",
@@ -50,7 +59,7 @@ public static class InspectCommand
 
     public static ImmutableArray<VendorAssemblyHint> ScanVendorAssemblies(string directoryPath)
     {
-        var ruleMap = BuildRuleMap();
+        var ruleMap = BuildRuleMap(includeOptInRules: true);
         var hints = new List<VendorAssemblyHint>();
 
         foreach (var dllPath in Directory.EnumerateFiles(directoryPath, "*.dll", SearchOption.TopDirectoryOnly)
@@ -80,7 +89,8 @@ public static class InspectCommand
             }
 
             var wallTimeMatches = matches.Where(m => IsWallTimeRule(m.Rule)).ToList();
-            if (wallTimeMatches.Count == 0)
+            var seededRandomCount = matches.Count(m => m.Rule == DefaultRewriteRules.SeededRandomRule);
+            if (wallTimeMatches.Count == 0 && seededRandomCount == 0)
             {
                 continue;
             }
@@ -91,14 +101,14 @@ public static class InspectCommand
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToImmutableArray();
 
-            hints.Add(new VendorAssemblyHint(assemblyName, fileName, wallTimeMatches.Count, distinctApis));
+            hints.Add(new VendorAssemblyHint(assemblyName, fileName, wallTimeMatches.Count, distinctApis, seededRandomCount));
         }
 
         return [.. hints];
     }
 
     internal static List<InspectMatch> ScanAssembly(string assemblyPath, out bool alreadyRewritten)
-        => ScanAssemblyCore(assemblyPath, BuildRuleMap(), out alreadyRewritten);
+        => ScanAssemblyCore(assemblyPath, BuildRuleMap(includeOptInRules: false), out alreadyRewritten);
 
     private static List<InspectMatch> ScanAssemblyCore(
         string assemblyPath,
@@ -150,10 +160,14 @@ public static class InspectCommand
         return false;
     }
 
-    private static Dictionary<string, RewriteRule> BuildRuleMap()
+    private static Dictionary<string, RewriteRule> BuildRuleMap(bool includeOptInRules)
     {
         var map = new Dictionary<string, RewriteRule>(StringComparer.Ordinal);
-        foreach (var rule in DefaultRewriteRules.All)
+        IEnumerable<RewriteRule> rules = includeOptInRules
+            ? DefaultRewriteRules.All.Append(DefaultRewriteRules.SeededRandomRule)
+            : DefaultRewriteRules.All;
+
+        foreach (var rule in rules)
         {
             var key = BuildKey(rule.SourceType, rule.SourceMethod, string.Join("|", rule.SourceParameterTypes), rule.GenericParameterCount, rule.IsConstructor);
             map[key] = rule;

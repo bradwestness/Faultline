@@ -23,6 +23,14 @@ public sealed record RewriteOptions
     /// </summary>
     public IReadOnlyCollection<string>? PreemptionTypes { get; init; }
 
+    /// <summary>
+    /// When <see langword="true"/>, also rewrites <c>new Random(int)</c> calls to
+    /// <c>SimRandomHooks.CreateRandom(int)</c> so libraries that cache seeded <see cref="Random"/>
+    /// instances in <c>static</c> or <c>[ThreadStatic]</c> fields reset deterministically on every
+    /// simulation run.
+    /// </summary>
+    public bool RewriteSeededRandom { get; init; }
+
     internal bool HasPreemptionEnabled
         => InjectPreemptionPoints || PreemptionTypes is { Count: > 0 };
 }

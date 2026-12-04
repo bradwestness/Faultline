@@ -30,6 +30,15 @@ public static class SimRandomHooks
         return new Random();
     }
 
+    /// <summary>
+    /// Opt-in replacement for <c>new Random(int seed)</c> (enabled via <c>RewriteOptions.RewriteSeededRandom</c>
+    /// or <c>&lt;FaultlineRewriteSeededRandom&gt;true&lt;/FaultlineRewriteSeededRandom&gt;</c>).
+    /// Dynamically routes to the active simulation PRNG inside a simulation so <c>[ThreadStatic]</c> or
+    /// <c>static</c>-cached <see cref="Random"/> instances never leak state across simulation runs,
+    /// while preserving exact <c>new Random(seed)</c> behavior outside a simulation.
+    /// </summary>
+    public static Random CreateRandom(int seed) => new SeededAmbientSimRandom(seed);
+
     public static Guid NewGuid()
     {
         if (GetActiveRandom() is { } rng)
@@ -171,5 +180,47 @@ public static class SimRandomHooks
         public override void NextBytes(Span<byte> buffer) => rng.NextBytes(buffer);
 
         protected override double Sample() => rng.NextDouble();
+    }
+
+    private sealed class SeededAmbientSimRandom(int seed) : Random
+    {
+        private Random? _fallback;
+
+        private Random Fallback => _fallback ??= new Random(seed);
+
+        public override int Next()
+            => GetActiveRandom() is { } rng ? rng.NextInt() : Fallback.Next();
+
+        public override int Next(int maxValue)
+            => GetActiveRandom() is { } rng ? rng.NextInt(maxValue) : Fallback.Next(maxValue);
+
+        public override int Next(int minValue, int maxValue)
+            => GetActiveRandom() is { } rng ? rng.NextInt(minValue, maxValue) : Fallback.Next(minValue, maxValue);
+
+        public override long NextInt64()
+            => GetActiveRandom() is { } rng ? rng.NextInt64() : Fallback.NextInt64();
+
+        public override double NextDouble()
+            => GetActiveRandom() is { } rng ? rng.NextDouble() : Fallback.NextDouble();
+
+        public override float NextSingle()
+            => GetActiveRandom() is { } rng ? (float)rng.NextDouble() : Fallback.NextSingle();
+
+        public override void NextBytes(byte[] buffer)
+            => NextBytes(buffer.AsSpan());
+
+        public override void NextBytes(Span<byte> buffer)
+        {
+            if (GetActiveRandom() is { } rng)
+            {
+                rng.NextBytes(buffer);
+            }
+            else
+            {
+                Fallback.NextBytes(buffer);
+            }
+        }
+
+        protected override double Sample() => NextDouble();
     }
 }

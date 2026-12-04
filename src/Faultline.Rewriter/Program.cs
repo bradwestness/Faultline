@@ -14,12 +14,39 @@ namespace Faultline.Rewriter
             ArgumentNullException.ThrowIfNull(args);
             ArgumentNullException.ThrowIfNull(output);
             ArgumentNullException.ThrowIfNull(error);
+
+            if (TryParseArgs(args, error) is not { } parsed)
+            {
+                return 2;
+            }
+
+            var rewriter = new AssemblyRewriter();
+            var results = new List<RewriteResult>();
+
+            if (!string.IsNullOrWhiteSpace(parsed.Directory))
+            {
+                results.AddRange(rewriter.RewriteDirectory(parsed.Directory, parsed.FaultlineDll, parsed.IncludeAssemblies, parsed.Options));
+            }
+
+            foreach (var file in parsed.Files)
+            {
+                results.Add(rewriter.RewriteFile(file, parsed.FaultlineDll, parsed.Options));
+            }
+
+            WriteResults(results, output);
+            ReportRuntimeAsyncMismatches(parsed.CheckRuntimeAsyncPath, results, output);
+            return 0;
+        }
+
+        private static ParsedCliArgs? TryParseArgs(string[] args, TextWriter error)
+        {
             string? directory = null;
             string? faultlineDll = null;
             string? assembliesArg = null;
             string? preemptTypesArg = null;
             string? checkRuntimeAsyncPath = null;
             var injectPreemptions = false;
+            var rewriteSeededRandom = false;
             var files = new List<string>();
 
             for (var i = 0; i < args.Length; i++)
@@ -47,10 +74,13 @@ namespace Faultline.Rewriter
                     case "--check-runtime-async" when i + 1 < args.Length:
                         checkRuntimeAsyncPath = args[++i];
                         break;
+                    case "--rewrite-seeded-random":
+                        rewriteSeededRandom = true;
+                        break;
                     default:
                         error.WriteLine($"Unknown or incomplete argument: {args[i]}");
                         PrintUsage(error);
-                        return 2;
+                        return null;
                 }
             }
 
@@ -58,38 +88,35 @@ namespace Faultline.Rewriter
             {
                 error.WriteLine("Missing required --faultline <path-to-Faultline.dll> argument.");
                 PrintUsage(error);
-                return 2;
+                return null;
             }
 
-            var preemptTypes = string.IsNullOrWhiteSpace(preemptTypesArg)
-                ? null
-                : preemptTypesArg.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-            var options = injectPreemptions || preemptTypes is { Length: > 0 }
+            var preemptTypes = SplitList(preemptTypesArg);
+            var options = injectPreemptions || preemptTypes is { Length: > 0 } || rewriteSeededRandom
                 ? new RewriteOptions
                 {
                     InjectPreemptionPoints = injectPreemptions,
                     PreemptionTypes = preemptTypes,
+                    RewriteSeededRandom = rewriteSeededRandom,
                 }
                 : null;
 
-            var rewriter = new AssemblyRewriter();
-            var results = new List<RewriteResult>();
+            return new ParsedCliArgs(
+                directory,
+                faultlineDll,
+                SplitList(assembliesArg),
+                files,
+                options,
+                checkRuntimeAsyncPath);
+        }
 
-            if (!string.IsNullOrWhiteSpace(directory))
-            {
-                var includes = string.IsNullOrWhiteSpace(assembliesArg)
-                    ? null
-                    : assembliesArg.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        private static string[]? SplitList(string? raw)
+            => string.IsNullOrWhiteSpace(raw)
+                ? null
+                : raw.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-                results.AddRange(rewriter.RewriteDirectory(directory, faultlineDll, includes, options));
-            }
-
-            foreach (var file in files)
-            {
-                results.Add(rewriter.RewriteFile(file, faultlineDll, options));
-            }
-
+        private static void WriteResults(List<RewriteResult> results, TextWriter output)
+        {
             foreach (var result in results)
             {
                 var name = Path.GetFileName(result.AssemblyPath);
@@ -105,25 +132,36 @@ namespace Faultline.Rewriter
                     output.WriteLine($"[Faultline.Rewriter] Rewrote {result.RewrittenCallCount} call(s){preemptionSuffix} in {name}");
                 }
             }
+        }
 
-            if (!string.IsNullOrWhiteSpace(checkRuntimeAsyncPath))
+        private static void ReportRuntimeAsyncMismatches(string? checkRuntimeAsyncPath, List<RewriteResult> results, TextWriter output)
+        {
+            if (string.IsNullOrWhiteSpace(checkRuntimeAsyncPath))
             {
-                var mismatches = RuntimeAsyncModeInspector.FindMismatches(
-                    checkRuntimeAsyncPath,
-                    results.Select(r => r.AssemblyPath));
-
-                foreach (var mismatch in mismatches)
-                {
-                    output.WriteLine(mismatch.FormatMsBuildWarning());
-                }
+                return;
             }
 
-            return 0;
+            var mismatches = RuntimeAsyncModeInspector.FindMismatches(
+                checkRuntimeAsyncPath,
+                results.Select(r => r.AssemblyPath));
+
+            foreach (var mismatch in mismatches)
+            {
+                output.WriteLine(mismatch.FormatMsBuildWarning());
+            }
         }
 
         private static void PrintUsage(TextWriter error)
         {
-            error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--check-runtime-async <TestAssembly.dll>]");
+            error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--rewrite-seeded-random] [--check-runtime-async <TestAssembly.dll>]");
         }
+
+        private sealed record ParsedCliArgs(
+            string? Directory,
+            string FaultlineDll,
+            IReadOnlyList<string>? IncludeAssemblies,
+            IReadOnlyList<string> Files,
+            RewriteOptions? Options,
+            string? CheckRuntimeAsyncPath);
     }
 }

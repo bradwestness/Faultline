@@ -63,7 +63,7 @@ public sealed class AssemblyRewriter
 
         var faultlineModule = ModuleDefinition.FromFile(faultlineAssemblyPath);
         var importer = module.DefaultImporter;
-        var resolvedRules = ResolveRuleTargets(faultlineModule, importer);
+        var resolvedRules = ResolveRuleTargets(faultlineModule, importer, options);
         var yieldMethod = options is { HasPreemptionEnabled: true }
             ? PreemptionInjector.ResolveYieldMethod(faultlineModule, importer)
             : null;
@@ -182,11 +182,15 @@ public sealed class AssemblyRewriter
 
     private Dictionary<RuleKey, ResolvedTarget> ResolveRuleTargets(
         ModuleDefinition faultlineModule,
-        ReferenceImporter importer)
+        ReferenceImporter importer,
+        RewriteOptions? options)
     {
         var map = new Dictionary<RuleKey, ResolvedTarget>();
+        IEnumerable<RewriteRule> activeRules = options is { RewriteSeededRandom: true }
+            ? _rules.Append(DefaultRewriteRules.SeededRandomRule)
+            : _rules;
 
-        foreach (var rule in _rules)
+        foreach (var rule in activeRules)
         {
             var targetType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == rule.TargetType)
                 ?? throw new InvalidOperationException($"Target hook type '{rule.TargetType}' not found in Faultline assembly.");

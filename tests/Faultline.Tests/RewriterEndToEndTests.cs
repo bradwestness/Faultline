@@ -256,4 +256,134 @@ public sealed class RewriterEndToEndTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void SeededRandomHook_PreservesBclOutsideSim_AndResetsCleanlyAcrossSimRunsWhenCached()
+    {
+        // Outside simulation: exact parity with new Random(seed).
+        var expected = new Random(12345);
+        var hooked = Faultline.Interception.SimRandomHooks.CreateRandom(12345);
+
+        Assert.Equal(expected.Next(), hooked.Next());
+        Assert.Equal(expected.Next(100), hooked.Next(100));
+        Assert.Equal(expected.Next(10, 50), hooked.Next(10, 50));
+        Assert.Equal(expected.NextInt64(), hooked.NextInt64());
+        Assert.Equal(expected.NextDouble(), hooked.NextDouble());
+        Assert.Equal(expected.NextSingle(), hooked.NextSingle());
+
+        var expectedBytes = new byte[8];
+        var hookedBytes = new byte[8];
+        expected.NextBytes(expectedBytes);
+        hooked.NextBytes(hookedBytes);
+        Assert.Equal(expectedBytes, hookedBytes);
+
+        // Inside simulation: reusing the SAME pre-created/cached Random instance across
+        // repeated SimWorld runs resets deterministically to each world's seed!
+        static (int A, int B, int C, long L, double D, float F, string Hex) SampleWithCached(Random cached, ulong seed)
+        {
+            return new SimWorld(seed).Run(_ =>
+            {
+                var buf = new byte[4];
+                cached.NextBytes(buf);
+                return Task.FromResult((
+                    cached.Next(),
+                    cached.Next(1000),
+                    cached.Next(10, 20),
+                    cached.NextInt64(),
+                    cached.NextDouble(),
+                    cached.NextSingle(),
+                    Convert.ToHexString(buf)));
+            });
+        }
+
+        var run1 = SampleWithCached(hooked, seed: 42);
+        var run2 = SampleWithCached(hooked, seed: 42);
+        var otherSeed = SampleWithCached(hooked, seed: 43);
+
+        Assert.Equal(run1, run2);
+        Assert.NotEqual(run1, otherSeed);
+    }
+
+    [Fact]
+    public void RewriteSeededRandom_EliminatesThreadStaticSeededRandomLeakAcrossReplays()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-seeded-rng-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string source = """
+                using System;
+                using System.Diagnostics;
+                public static class ThreadStaticVendorRandom
+                {
+                    [ThreadStatic]
+                    private static Random? _random;
+
+                    private static Random Current => _random ??= new Random((int)Stopwatch.GetTimestamp());
+
+                    public static int NextJitterMs() => Current.Next(0, 5000);
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "ThreadStaticVendorRandomLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var defaultDll = Path.Combine(tempDir, "DefaultMode.dll");
+            var seededDll = Path.Combine(tempDir, "SeededMode.dll");
+            Assert.True(compilation.Emit(defaultDll).Success);
+            File.Copy(defaultDll, seededDll);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+
+            // Default mode does NOT rewrite new Random(int) — only Stopwatch.GetTimestamp().
+            var defaultResult = rewriter.RewriteFile(defaultDll, faultlinePath);
+            Assert.Equal(1, defaultResult.RewrittenCallCount);
+
+            // Opt-in --rewrite-seeded-random rewrites both Stopwatch.GetTimestamp() and new Random(int).
+            using var cliOut = new StringWriter();
+            using var cliErr = new StringWriter();
+            var exitCode = RewriterCli.Run(
+                ["--faultline", faultlinePath, "--file", seededDll, "--rewrite-seeded-random"],
+                cliOut,
+                cliErr);
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, cliErr.ToString());
+            Assert.Contains("Rewrote 2 call(s)", cliOut.ToString(), StringComparison.Ordinal);
+
+            // Load rewritten DLL and prove [ThreadStatic] Random is now 100% deterministic across replays!
+            var alc = new System.Runtime.Loader.AssemblyLoadContext("SeededRandomTestAlc", isCollectible: true);
+            try
+            {
+                var asm = alc.LoadFromAssemblyPath(seededDll);
+                var method = asm.GetType("ThreadStaticVendorRandom")!.GetMethod("NextJitterMs")!;
+
+                var replayVal = Faultline.Testing.SimRunner.AssertDeterministic(
+                    seed: 99,
+                    _ => Task.FromResult((int)method.Invoke(null, null)!),
+                    runs: 5);
+
+                var otherSeedVal = new SimWorld(100).Run(_ => Task.FromResult((int)method.Invoke(null, null)!));
+                Assert.InRange(replayVal, 0, 4999);
+                Assert.NotEqual(replayVal, otherSeedVal);
+            }
+            finally
+            {
+                alc.Unload();
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

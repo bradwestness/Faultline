@@ -217,4 +217,78 @@ public sealed class FaultlineToolTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void AuditWithAssemblies_ScansMicrosoftExtensionsAndReportsSeededRandomHints()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-ms-ext-audit-{Guid.NewGuid():N}");
+        var srcDir = Path.Combine(tempDir, "src");
+        var binDir = Path.Combine(tempDir, "bin");
+        Directory.CreateDirectory(srcDir);
+        Directory.CreateDirectory(binDir);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(srcDir, "Clean.cs"), "public sealed class Clean { }");
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            const string msExtSource = """
+                using System;
+                public static class FakeMemoryCache
+                {
+                    public static DateTime Now() => DateTime.UtcNow;
+                }
+                """;
+
+            const string seededOnlySource = """
+                using System;
+                public static class FakeThreadLocalRng
+                {
+                    public static Random Create(int seed) => new Random(seed);
+                }
+                """;
+
+            var msExtComp = CSharpCompilation.Create(
+                "Microsoft.Extensions.Caching.FakeMemory",
+                [CSharpSyntaxTree.ParseText(msExtSource)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var msExtDll = Path.Combine(binDir, "Microsoft.Extensions.Caching.FakeMemory.dll");
+            Assert.True(msExtComp.Emit(msExtDll).Success);
+
+            // Test-host / compiler Microsoft.* assemblies must remain excluded.
+            File.Copy(msExtDll, Path.Combine(binDir, "Microsoft.TestPlatform.FakeExcluded.dll"));
+            File.Copy(msExtDll, Path.Combine(binDir, "Microsoft.CodeAnalysis.FakeExcluded.dll"));
+
+            var seededComp = CSharpCompilation.Create(
+                "SeededRngVendor",
+                [CSharpSyntaxTree.ParseText(seededOnlySource)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var seededDll = Path.Combine(binDir, "SeededRngVendor.dll");
+            Assert.True(seededComp.Emit(seededDll).Success);
+
+            using var textOut = new StringWriter();
+            using var textErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["audit", srcDir, "--assemblies", binDir], textOut, textErr));
+
+            var report = textOut.ToString();
+            Assert.Contains("Microsoft.Extensions.Caching.FakeMemory.dll", report, StringComparison.Ordinal);
+            Assert.Contains("System.DateTime.get_UtcNow", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("Microsoft.TestPlatform.FakeExcluded.dll", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("Microsoft.CodeAnalysis.FakeExcluded.dll", report, StringComparison.Ordinal);
+
+            Assert.Contains("SeededRngVendor.dll", report, StringComparison.Ordinal);
+            Assert.Contains("<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

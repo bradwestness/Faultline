@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+### Added
+- **Opt-In Seeded `new Random(int)` Rewriting (`FaultlineRewriteSeededRandom` / `--rewrite-seeded-random`):** Added `SimRandomHooks.CreateRandom(int)` (`SeededAmbientSimRandom`), `DefaultRewriteRules.SeededRandomRule`, `RewriteOptions.RewriteSeededRandom`, CLI `--rewrite-seeded-random`, and MSBuild `<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>`. Dynamically routes to the active `SimWorld` PRNG inside a simulation (preventing `[ThreadStatic]` or `static`-cached seeded `Random` instances—such as `ZiggyCreatures.FusionCache`'s `ConcurrentRandom` used by `JitterMaxDuration`—from leaking PRNG state across simulation replays) while preserving exact `new Random(seed)` behavior outside a simulation.
+
+### Fixed
+- **Vendor Assembly Audit Coverage (`dotnet fl audit --assemblies`):** Narrowed `InspectCommand.ScanVendorAssemblies` exclusions from blanket `Microsoft.*` to compiler/test-host/BCL prefixes (`Microsoft.Build`, `Microsoft.CodeAnalysis`, `Microsoft.CSharp`, `Microsoft.DiaSymReader`, `Microsoft.NET.`, `Microsoft.TestPlatform`, `Microsoft.VisualBasic`, `Microsoft.VisualStudio`, `Microsoft.Win32.`) so runtime libraries like `Microsoft.Extensions.Caching.Memory` are reported when they read wall-clock time, and added seeded `new Random(int)` advisory hints (`VendorAssemblyHint.SeededRandomCallCount`).
+
 ## [1.4.0] - 2026-12-03
 
 ### Added
@@ -105,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/bradwestness/Faultline/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/bradwestness/Faultline/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/bradwestness/Faultline/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/bradwestness/Faultline/compare/v1.1.0...v1.2.0

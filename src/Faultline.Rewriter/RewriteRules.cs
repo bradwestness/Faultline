@@ -19,6 +19,15 @@ public sealed record RewriteRule(
 
 public static class DefaultRewriteRules
 {
+    /// <summary>
+    /// Opt-in rewrite rule replacing <c>new Random(int)</c> with <c>SimRandomHooks.CreateRandom(int)</c>.
+    /// Enabled when <see cref="RewriteOptions.RewriteSeededRandom"/> is <see langword="true"/> so libraries that
+    /// cache seeded <see cref="Random"/> instances in <c>static</c> or <c>[ThreadStatic]</c> fields (such as
+    /// <c>netstandard2.0</c> thread-local RNG wrappers) do not leak PRNG state across simulation runs.
+    /// </summary>
+    public static RewriteRule SeededRandomRule { get; } =
+        Ctor("System.Random", ["System.Int32"], "Faultline.Interception.SimRandomHooks", "CreateRandom");
+
     public static IReadOnlyList<RewriteRule> All { get; } =
     [
         // Time

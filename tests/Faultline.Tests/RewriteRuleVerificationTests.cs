@@ -23,7 +23,7 @@ public sealed class RewriteRuleVerificationTests
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<string>();
 
-        foreach (var rule in DefaultRewriteRules.All)
+        foreach (var rule in DefaultRewriteRules.All.Append(DefaultRewriteRules.SeededRandomRule))
         {
             var key = $"{rule.SourceType}.{rule.SourceMethod}({string.Join(", ", rule.SourceParameterTypes)})[g={rule.GenericParameterCount},ctor={rule.IsConstructor}]";
             if (!seenKeys.Add(key))
