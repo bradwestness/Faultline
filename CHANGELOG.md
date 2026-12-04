@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-03
+
 ### Fixed
 - **Lock-Safe Synchronous Preemption Injection (`PreemptionInjector`, `Sim.EnterSyncLock` / `ExitSyncLock`):** Prevented single-thread reentrancy false positives when `<FaultlineInjectPreemptionPoints>true</FaultlineInjectPreemptionPoints>` or `<FaultlinePreemptionTypes>` rewrites methods containing `Volatile.*`, `Interlocked.*`, or `volatile` accesses inside `lock (System.Threading.Lock)` / `lock (object)` (`Monitor`) critical sections (or inside inter-procedural helper methods invoked while holding a synchronous lock). `PreemptionInjector` now skips `Sim.Yield()` inside lock-protected `try`/`finally` regions (while preserving preemption before lock entry) and instruments synchronous lock enter/exit (`Monitor`, `System.Threading.Lock`, `ReaderWriterLockSlim`) with `Sim.EnterSyncLock()` / `Sim.ExitSyncLock()` so `SimEngine.PreemptSync()` suppresses preemption while any synchronous lock is held.
 
