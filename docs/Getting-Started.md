@@ -44,6 +44,13 @@ To run **unmodified** production code (using `DateTime.UtcNow`, `Task.Delay`, `T
 
 On build, `Faultline.Rewriter` instruments `MyProductionAssembly.dll` in the test output directory. Outside a `SimWorld`, every rewritten call transparently passes through to the real .NET BCL.
 
+To guard against accidentally running simulations without the rewriter configured, `Faultline` emits MSBuild warning `FLW002` when a test project references `Faultline` without `Faultline.Rewriter` (opt out with `<FaultlineWarnOnMissingRewriter>false</FaultlineWarnOnMissingRewriter>`), and you can enforce rewriting at runtime with `SimWorld.AssertAssemblyRewritten<MyService>()` or `new SimWorldOptions { RequiredRewrittenAssemblies = [typeof(MyService).Assembly] }`.
+
+## Host Crashes & Automatic Host-Fault Detection
+
+- **Airtight crash semantics (`host.Crash()`):** Crashing a host increments `host.Generation`, immediately drops all queued continuations and pending timers for the crashed generation (even timers/awaits not tied to `host.ShutdownToken`), logs `dropped N tasks on crash` in `SimTrace`, discards unflushed disk writes, closes sockets with TCP RST, and rejects any stray stale-generation disk or network calls. Calling `host.Restart()` starts a fresh generation where only the re-invoked entrypoint runs.
+- **Host exceptions fail the run by default:** If any host's entrypoint or unobserved `host.RunTaskAsync(...)` task throws an unhandled exception (excluding cancellation from `Crash()`), `SimWorld.Run` throws `SimHostFaultException` (and `SimRunner.Explore` replays with tracing enabled and throws `SimRunFailureException` with the seed, host name, and trace tail). For tests that intentionally expect a host to fault, set `new SimWorldOptions { FailOnHostFault = false }`.
+
 ## Liveness & Bounded-Progress Assertions
 
 `SimDeadlockException` only fires when the simulation has no ready continuations and no pending timers at all — a single background heartbeat timer hides lost-wakeup and stuck-after-resume bugs from deadlock detection.

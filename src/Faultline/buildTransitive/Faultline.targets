@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <FaultlineWarnOnMissingRewriter Condition="'$(FaultlineWarnOnMissingRewriter)' == ''">true</FaultlineWarnOnMissingRewriter>
+  </PropertyGroup>
+
+  <Target Name="FaultlineWarnMissingRewriter"
+          AfterTargets="Build"
+          Condition="'$(FaultlineWarnOnMissingRewriter)' == 'true' and '$(FaultlineRewriterInstalled)' != 'true' and ('$(FaultlineRewriteAssemblies)' != '' or '$(IsTestProject)' == 'true')">
+    <Warning Code="FLW002"
+             Text="This project references Faultline without Faultline.Rewriter. BCL calls (Task.Delay, DateTime.UtcNow, Random.Shared, Guid.NewGuid, etc.) will silently fall back to real non-deterministic implementations. Install the 'Faultline.Rewriter' NuGet package and configure &lt;FaultlineRewriteAssemblies&gt;, or set &lt;FaultlineWarnOnMissingRewriter&gt;false&lt;/FaultlineWarnOnMissingRewriter&gt; if you only use SimWorld APIs directly." />
+  </Target>
+</Project>

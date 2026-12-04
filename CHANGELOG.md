@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-03
+
+### Added
+- **Host Fault Enforcement (`SimHostFaultException` & `SimWorldOptions.FailOnHostFault`):** `SimWorld.Run` and `SimRunner.Explore` now automatically fail with `SimHostFaultException` (wrapped in `SimRunFailureException` with seed, host name, root exception, and trace tail in `Explore`/`Replay`) whenever any host's entrypoint or unobserved `SimHost.RunTaskAsync` task faults. Enabled by default (`SimWorldOptions.FailOnHostFault = true`; set to `false` for tests that expect a host to fault). Cancellation from `Crash()` does not count as a fault.
+- **Missing-Rewriter Detection (`FLW002` & `SimWorld` Runtime Checks):** Bundled `buildTransitive/Faultline.targets` in the `Faultline` NuGet package emitting MSBuild warning `FLW002` when a test project (or a project specifying `<FaultlineRewriteAssemblies>`) references `Faultline` without `Faultline.Rewriter` (suppressible via `<FaultlineWarnOnMissingRewriter>false</FaultlineWarnOnMissingRewriter>`). Added runtime checks `SimWorld.IsAssemblyRewritten`, `SimWorld.AssertAssemblyRewritten`, `SimWorldOptions.RequiredRewrittenAssemblies`, and an automatic trace warning when no loaded assembly carries `[FaultlineRewrittenAttribute]`.
+
+### Fixed
+- **Airtight `SimHost.Crash()` Task & Timer Termination (`SimHost.Generation`):** Added a monotonic lifecycle `Generation` on `SimHost` (bumped on `Crash()` and `Restart()`) and generation-pinned `SimSynchronizationContext` / `ReadyItem` / `TimedEvent` tracking in `SimEngine`. `Crash()` now immediately drops all queued continuations and pending timers/I/O from the crashed generation (even tasks not tied to `ShutdownToken` or woken by another host's `TaskCompletionSource`), logs `dropped N tasks on crash` in `SimTrace`, and rejects stale-generation operations across `SimFileSystem`, `SimNetwork`, `SimStream`, `SimUdpSocket`, and `SimListener` so crashed hosts can never flush durable writes or send network traffic after crashing.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added
@@ -113,7 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/bradwestness/Faultline/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/bradwestness/Faultline/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/bradwestness/Faultline/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/bradwestness/Faultline/compare/v1.2.0...v1.3.0

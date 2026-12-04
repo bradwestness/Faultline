@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Faultline;
 
 /// <summary>
@@ -32,3 +34,43 @@ public sealed class SimDeadlockException(ulong seed, DateTimeOffset simTime, lon
 /// </summary>
 public sealed class SimTimeoutException(string reason, ulong seed, DateTimeOffset simTime, long stepCount)
     : SimException(reason, seed, simTime, stepCount);
+
+/// <summary>
+/// Thrown when a simulated host's entrypoint or background task faults with an unhandled exception
+/// while <see cref="SimWorldOptions.FailOnHostFault"/> is <see langword="true"/>.
+/// </summary>
+public sealed class SimHostFaultException : SimException
+{
+    public SimHostFaultException(
+        string hostName,
+        ulong seed,
+        DateTimeOffset simTime,
+        long stepCount,
+        string? traceTail,
+        Exception innerException)
+        : base(BuildMessage(hostName, traceTail, innerException), seed, simTime, stepCount, innerException)
+    {
+        HostName = hostName;
+        TraceTail = traceTail;
+    }
+
+    public string HostName { get; }
+
+    public string? TraceTail { get; }
+
+    private static string BuildMessage(string hostName, string? traceTail, Exception innerException)
+    {
+        var sb = new StringBuilder();
+        sb.Append("Host '").Append(hostName).Append("' faulted with ")
+          .Append(innerException.GetType().Name).Append(": ").Append(innerException.Message);
+
+        if (!string.IsNullOrWhiteSpace(traceTail))
+        {
+            sb.AppendLine()
+              .AppendLine("--- Trace Tail ---")
+              .Append(traceTail);
+        }
+
+        return sb.ToString();
+    }
+}

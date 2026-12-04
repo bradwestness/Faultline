@@ -1,3 +1,5 @@
+using System.Reflection;
+using Faultline.Interception;
 using Faultline.Network;
 
 namespace Faultline;
@@ -54,6 +56,45 @@ public sealed class SimWorld
 
     public IReadOnlyDictionary<string, SimHost> Hosts => _hosts;
 
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="assembly"/> has been instrumented
+    /// by <c>Faultline.Rewriter</c> (stamped with <see cref="FaultlineRewrittenAttribute"/>).
+    /// </summary>
+    public static bool IsAssemblyRewritten(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        return assembly.IsDefined(typeof(FaultlineRewrittenAttribute), inherit: false);
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when the assembly defining <typeparamref name="T"/> has
+    /// been instrumented by <c>Faultline.Rewriter</c>.
+    /// </summary>
+    public static bool IsAssemblyRewritten<T>() => IsAssemblyRewritten(typeof(T).Assembly);
+
+    /// <summary>
+    /// Throws <see cref="InvalidOperationException"/> if <paramref name="assembly"/> has not been
+    /// instrumented by <c>Faultline.Rewriter</c>.
+    /// </summary>
+    public static void AssertAssemblyRewritten(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        if (!IsAssemblyRewritten(assembly))
+        {
+            var name = assembly.GetName().Name ?? assembly.FullName ?? "<unknown>";
+            throw new InvalidOperationException(
+                $"Assembly '{name}' has not been rewritten by Faultline.Rewriter (missing [FaultlineRewrittenAttribute]). "
+                + $"Install the 'Faultline.Rewriter' NuGet package and add '{name}' to <FaultlineRewriteAssemblies> "
+                + "so BCL calls (Task.Delay, DateTime, Random, Guid, etc.) are intercepted during simulation.");
+        }
+    }
+
+    /// <summary>
+    /// Throws <see cref="InvalidOperationException"/> if the assembly defining <typeparamref name="T"/>
+    /// has not been instrumented by <c>Faultline.Rewriter</c>.
+    /// </summary>
+    public static void AssertAssemblyRewritten<T>() => AssertAssemblyRewritten(typeof(T).Assembly);
+
     public SimHost AddHost(
         string name,
         Func<SimHost, Task>? entrypoint = null,
@@ -95,6 +136,7 @@ public sealed class SimWorld
     public async Task AssertProgressAsync(Task task, TimeSpan within, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(task);
+        MarkHostTaskObserved(task);
         await Engine.AssertProgressAsync(() => task.IsCompleted, within, description);
         await task;
     }
@@ -106,6 +148,7 @@ public sealed class SimWorld
     public async Task<T> AssertProgressAsync<T>(Task<T> task, TimeSpan within, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(task);
+        MarkHostTaskObserved(task);
         await Engine.AssertProgressAsync(() => task.IsCompleted, within, description);
         return await task;
     }
@@ -133,6 +176,7 @@ public sealed class SimWorld
     public async Task AssertProgressBeforeQuiescenceAsync(Task task, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(task);
+        MarkHostTaskObserved(task);
         await Engine.AssertProgressBeforeQuiescenceAsync(() => task.IsCompleted, description);
         await task;
     }
@@ -145,6 +189,7 @@ public sealed class SimWorld
     public async Task<T> AssertProgressBeforeQuiescenceAsync<T>(Task<T> task, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(task);
+        MarkHostTaskObserved(task);
         await Engine.AssertProgressBeforeQuiescenceAsync(() => task.IsCompleted, description);
         return await task;
     }
@@ -152,12 +197,88 @@ public sealed class SimWorld
     public void Run(Func<SimWorld, Task> scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+        VerifyRewrittenAssembliesBeforeRun();
         Engine.Run(() => scenario(this));
+        CheckForHostFaults();
     }
 
     public T Run<T>(Func<SimWorld, Task<T>> scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
-        return Engine.Run(() => scenario(this));
+        VerifyRewrittenAssembliesBeforeRun();
+        var result = Engine.Run(() => scenario(this));
+        CheckForHostFaults();
+        return result;
+    }
+
+    private void VerifyRewrittenAssembliesBeforeRun()
+    {
+        if (Options.RequiredRewrittenAssemblies is { Count: > 0 } required)
+        {
+            foreach (var assembly in required)
+            {
+                if (!IsAssemblyRewritten(assembly))
+                {
+                    var name = assembly.GetName().Name ?? assembly.FullName ?? "<unknown>";
+                    throw new SimException(
+                        $"Assembly '{name}' is not rewritten by Faultline.Rewriter (missing [FaultlineRewrittenAttribute]). "
+                        + $"Install 'Faultline.Rewriter' and add '{name}' to <FaultlineRewriteAssemblies>.",
+                        Seed,
+                        CurrentTime,
+                        StepCount);
+                }
+            }
+        }
+
+        if (Trace is not null && !HasAnyLoadedRewrittenAssembly())
+        {
+            Engine.RecordTrace(
+                hostName: null,
+                "warning",
+                "no loaded assembly is marked with [FaultlineRewrittenAttribute]; BCL calls (Task.Delay, DateTime, Random.Shared, Guid.NewGuid) will fall back to real implementations unless Faultline.Rewriter is configured");
+        }
+    }
+
+    private static bool HasAnyLoadedRewrittenAssembly()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (!assembly.IsDynamic && assembly.IsDefined(typeof(FaultlineRewrittenAttribute), inherit: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CheckForHostFaults()
+    {
+        if (!Options.FailOnHostFault)
+        {
+            return;
+        }
+
+        foreach (var host in _hosts.Values)
+        {
+            if (host.HasFaultedTask && host.FaultException is { } fault)
+            {
+                throw new SimHostFaultException(
+                    host.Name,
+                    Seed,
+                    CurrentTime,
+                    StepCount,
+                    Trace?.FormatTail(),
+                    fault.GetBaseException());
+            }
+        }
+    }
+
+    private void MarkHostTaskObserved(Task task)
+    {
+        foreach (var host in _hosts.Values)
+        {
+            host.MarkTaskObserved(task);
+        }
     }
 }

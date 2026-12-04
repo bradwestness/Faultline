@@ -63,6 +63,22 @@ public sealed record SimWorldOptions
     public bool CoalesceSimultaneousTimers { get; init; }
 
     /// <summary>
+    /// When <see langword="true"/> (the default), <see cref="SimWorld.Run(Func{SimWorld, Task})"/>
+    /// throws <see cref="SimHostFaultException"/> if any host's entrypoint or unobserved
+    /// <see cref="SimHost.RunTaskAsync(Func{Task})"/> task faulted during the run.
+    /// Set to <see langword="false"/> for tests that intentionally expect a host to fault.
+    /// </summary>
+    public bool FailOnHostFault { get; init; } = true;
+
+    /// <summary>
+    /// Optional assemblies that must be stamped with <c>[FaultlineRewrittenAttribute]</c> before
+    /// <see cref="SimWorld.Run(Func{SimWorld, Task})"/> begins. When any listed assembly is not
+    /// rewritten, <see cref="SimWorld.Run(Func{SimWorld, Task})"/> throws <see cref="SimException"/>
+    /// with remediation instructions instead of silently falling back to real BCL implementations.
+    /// </summary>
+    public IReadOnlyCollection<System.Reflection.Assembly>? RequiredRewrittenAssemblies { get; init; }
+
+    /// <summary>
     /// When enabled, records a bounded timeline of host, timer, and network events on <see cref="SimWorld.Trace"/>.
     /// </summary>
     public bool EnableTracing { get; init; }

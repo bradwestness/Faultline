@@ -8,6 +8,7 @@ public sealed class SimListener : IDisposable
     private readonly SimEngine _engine;
     private readonly SimNetwork _network;
     private readonly SimHost _host;
+    private readonly int _hostGeneration;
     private readonly Queue<SimStream> _pending = new();
     private readonly Queue<TaskCompletionSource<SimStream>> _waiters = new();
     private bool _disposed;
@@ -17,6 +18,7 @@ public sealed class SimListener : IDisposable
         _engine = engine;
         _network = network;
         _host = host;
+        _hostGeneration = host.Generation;
         Port = port;
     }
 
@@ -28,7 +30,8 @@ public sealed class SimListener : IDisposable
 
     public Task<SimStream> AcceptAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _host.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimListener.AcceptAsync") is { } injected)
         {

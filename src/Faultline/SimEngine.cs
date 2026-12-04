@@ -6,8 +6,8 @@ namespace Faultline;
 /// </summary>
 public sealed class SimEngine
 {
-    private readonly record struct ReadyItem(SimHost? Host, Action Callback);
-    private readonly record struct TimedEvent(SimHost? Host, Action Callback, SimEventHandle Handle);
+    private readonly record struct ReadyItem(SimHost? Host, int HostGeneration, Action Callback);
+    private readonly record struct TimedEvent(SimHost? Host, int HostGeneration, Action Callback, SimEventHandle Handle);
     private readonly record struct EventKey(long TimestampTicks, long SequenceId) : IComparable<EventKey>
     {
         public int CompareTo(EventKey other)
@@ -91,9 +91,48 @@ public sealed class SimEngine
 
     internal TaskScheduler TaskScheduler => _taskScheduler;
 
+    internal SimSynchronizationContext CreateHostSyncContext(SimHost host, int generation)
+        => new(this, host, generation);
+
     internal void EnqueueReady(SimHost? host, Action callback)
+        => EnqueueReady(host, ResolveHostGeneration(host), callback);
+
+    internal void EnqueueReady(SimHost? host, int hostGeneration, Action callback)
     {
-        _readyQueue.Add(new ReadyItem(host, callback));
+        if (host is not null && !host.IsCurrentGeneration(hostGeneration))
+        {
+            return;
+        }
+
+        _readyQueue.Add(new ReadyItem(host, hostGeneration, callback));
+    }
+
+    internal int DropHostWork(SimHost host, int crashedGeneration)
+    {
+        var dropped = 0;
+
+        for (var i = _readyQueue.Count - 1; i >= 0; i--)
+        {
+            var item = _readyQueue[i];
+            if (item.Host == host && item.HostGeneration == crashedGeneration)
+            {
+                _readyQueue.RemoveAt(i);
+                dropped++;
+            }
+        }
+
+        foreach (var (timedEvent, _) in _eventQueue.UnorderedItems)
+        {
+            if (timedEvent.Host == host
+                && timedEvent.HostGeneration == crashedGeneration
+                && timedEvent.Handle.TryConsume())
+            {
+                DecrementPending(timedEvent.Handle.Kind);
+                dropped++;
+            }
+        }
+
+        return dropped;
     }
 
     internal void RegisterWaiterDrainer(Func<bool> drainer)
@@ -109,9 +148,15 @@ public sealed class SimEngine
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
 
+        var hostGeneration = ResolveHostGeneration(host);
+        if (host is not null && !host.IsCurrentGeneration(hostGeneration))
+        {
+            return null;
+        }
+
         if (delay == TimeSpan.Zero)
         {
-            EnqueueReady(host, callback);
+            EnqueueReady(host, hostGeneration, callback);
             return null;
         }
 
@@ -122,7 +167,7 @@ public sealed class SimEngine
         var seq = ++_nextSequenceId;
         var handle = new SimEventHandle(kind);
         IncrementPending(kind);
-        _eventQueue.Enqueue(new TimedEvent(host, callback, handle), new EventKey(fireAt, seq));
+        _eventQueue.Enqueue(new TimedEvent(host, hostGeneration, callback, handle), new EventKey(fireAt, seq));
         return handle;
     }
 
@@ -331,14 +376,19 @@ public sealed class SimEngine
 
         DrainPendingWaiters();
 
-        if (_readyQueue.Count > 0)
+        while (_readyQueue.Count > 0)
         {
             var index = SelectReadyIndex();
             var item = _readyQueue[index];
             _readyQueue.RemoveAt(index);
 
+            if (item.Host is not null && !item.Host.IsCurrentGeneration(item.HostGeneration))
+            {
+                continue;
+            }
+
             StepCount++;
-            ExecuteWithContext(item.Host, item.Callback);
+            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
             DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
             return true;
@@ -380,6 +430,11 @@ public sealed class SimEngine
 
             DecrementPending(timedEvent.Handle.Kind);
 
+            if (timedEvent.Host is not null && !timedEvent.Host.IsCurrentGeneration(timedEvent.HostGeneration))
+            {
+                continue;
+            }
+
             var nextTime = new DateTimeOffset(key.TimestampTicks, TimeSpan.Zero);
             if (nextTime - StartTime > _options.MaxSimDuration)
             {
@@ -397,13 +452,13 @@ public sealed class SimEngine
 
             if (_options.CoalesceSimultaneousTimers)
             {
-                _readyQueue.Add(new ReadyItem(timedEvent.Host, timedEvent.Callback));
+                _readyQueue.Add(new ReadyItem(timedEvent.Host, timedEvent.HostGeneration, timedEvent.Callback));
                 PromoteDueTimersAt(key.TimestampTicks);
                 return ExecuteNextReadyItem();
             }
 
             StepCount++;
-            ExecuteWithContext(timedEvent.Host, timedEvent.Callback);
+            ExecuteWithContext(timedEvent.Host, timedEvent.HostGeneration, timedEvent.Callback);
             DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
             return true;
@@ -423,21 +478,36 @@ public sealed class SimEngine
             }
 
             DecrementPending(nextEvent.Handle.Kind);
-            _readyQueue.Add(new ReadyItem(nextEvent.Host, nextEvent.Callback));
+            if (nextEvent.Host is not null && !nextEvent.Host.IsCurrentGeneration(nextEvent.HostGeneration))
+            {
+                continue;
+            }
+
+            _readyQueue.Add(new ReadyItem(nextEvent.Host, nextEvent.HostGeneration, nextEvent.Callback));
         }
     }
 
     private bool ExecuteNextReadyItem()
     {
-        var index = SelectReadyIndex();
-        var item = _readyQueue[index];
-        _readyQueue.RemoveAt(index);
+        while (_readyQueue.Count > 0)
+        {
+            var index = SelectReadyIndex();
+            var item = _readyQueue[index];
+            _readyQueue.RemoveAt(index);
 
-        StepCount++;
-        ExecuteWithContext(item.Host, item.Callback);
-        DrainPendingWaiters();
-        _liveness.EvaluateProgressWatchers();
-        return true;
+            if (item.Host is not null && !item.Host.IsCurrentGeneration(item.HostGeneration))
+            {
+                continue;
+            }
+
+            StepCount++;
+            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
+            DrainPendingWaiters();
+            _liveness.EvaluateProgressWatchers();
+            return true;
+        }
+
+        return false;
     }
 
     internal void PreemptSync()
@@ -490,12 +560,17 @@ public sealed class SimEngine
         var item = _readyQueue[index];
         _readyQueue.RemoveAt(index);
 
+        if (item.Host is not null && !item.Host.IsCurrentGeneration(item.HostGeneration))
+        {
+            return;
+        }
+
         StepCount++;
         SyncPreemptionCount++;
         _syncPreemptionDepth++;
         try
         {
-            ExecuteWithContext(item.Host, item.Callback);
+            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
             DrainPendingWaiters();
             _liveness.EvaluateProgressWatchers();
         }
@@ -517,12 +592,15 @@ public sealed class SimEngine
     }
 
     internal void ExecuteWithContext(SimHost? host, Action callback)
+        => ExecuteWithContext(host, ResolveHostGeneration(host), callback);
+
+    internal void ExecuteWithContext(SimHost? host, int hostGeneration, Action callback)
     {
         var previousSyncCtx = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(_syncContext);
+        SynchronizationContext.SetSynchronizationContext(host?.SyncContext ?? _syncContext);
         try
         {
-            using (SimContext.Enter(this, host))
+            using (SimContext.Enter(this, host, hostGeneration))
             {
                 callback();
             }
@@ -531,6 +609,18 @@ public sealed class SimEngine
         {
             SynchronizationContext.SetSynchronizationContext(previousSyncCtx);
         }
+    }
+
+    private static int ResolveHostGeneration(SimHost? host)
+    {
+        if (host is null)
+        {
+            return 0;
+        }
+
+        return SimContext.CurrentHost == host
+            ? SimContext.CurrentHostGeneration
+            : host.Generation;
     }
 
     /// <summary>

@@ -15,8 +15,11 @@ public sealed class SimHost : IDisposable
     private readonly List<SimStream> _activeStreams = [];
     private readonly List<SimListener> _activeListeners = [];
     private readonly List<SimUdpSocket> _activeUdpSockets = [];
+    private readonly List<Task> _spawnedTasks = [];
+    private HashSet<Task>? _observedTasks;
     private CancellationTokenSource _shutdownCts = new();
     private Task? _runningTask;
+    private bool _crashed;
     private bool _disposed;
 
     internal SimHost(
@@ -32,6 +35,8 @@ public sealed class SimHost : IDisposable
         Name = name;
         Address = CreateVirtualAddress(hostId);
         _entrypoint = entrypoint;
+        Generation = 1;
+        SyncContext = engine.CreateHostSyncContext(this, Generation);
         Clock = new SimClock(engine, this, clockOffset, clockDriftPpm);
         Random = engine.Random.Fork();
         FileSystem = new SimFileSystem(engine, this);
@@ -40,6 +45,12 @@ public sealed class SimHost : IDisposable
     public int HostId { get; }
 
     public string Name { get; }
+
+    /// <summary>
+    /// Monotonically increasing host lifecycle generation, incremented on <see cref="Crash"/>
+    /// and <see cref="Restart"/> so tasks and timers from prior generations are dropped.
+    /// </summary>
+    public int Generation { get; private set; }
 
     /// <summary>
     /// Deterministic virtual IPv4 address assigned to this host (e.g., <c>10.0.0.1</c>).
@@ -63,11 +74,32 @@ public sealed class SimHost : IDisposable
 
     public bool IsRunning { get; private set; }
 
-    public bool HasFaultedTask => _runningTask is { IsFaulted: true };
+    public bool HasFaultedTask => GetUnhandledFaultTask() is not null;
 
-    public Exception? FaultException => _runningTask?.Exception;
+    public Exception? FaultException => GetUnhandledFaultTask()?.Exception;
 
     public CancellationToken ShutdownToken => _shutdownCts.Token;
+
+    internal SimSynchronizationContext SyncContext { get; private set; }
+
+    internal bool IsCrashed => _crashed;
+
+    internal bool IsCurrentGeneration(int generation) => !_crashed && Generation == generation;
+
+    internal void ThrowIfStaleContext()
+    {
+        if (SimContext.CurrentHost == this && !IsCurrentGeneration(SimContext.CurrentHostGeneration))
+        {
+            throw new InvalidOperationException(
+                $"Simulated host '{Name}' has crashed (stale generation {SimContext.CurrentHostGeneration}, current {Generation}).");
+        }
+    }
+
+    internal void MarkTaskObserved(Task task)
+    {
+        _observedTasks ??= new HashSet<Task>(ReferenceEqualityComparer.Instance);
+        _observedTasks.Add(task);
+    }
 
     public SimListener Listen(int port)
         => (_engine.World ?? throw new InvalidOperationException("Host is not attached to a SimWorld."))
@@ -83,6 +115,8 @@ public sealed class SimHost : IDisposable
 
     public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default)
     {
+        ThrowIfStaleContext();
+
         if (cancellationToken.CanBeCanceled)
         {
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ShutdownToken, cancellationToken);
@@ -94,15 +128,32 @@ public sealed class SimHost : IDisposable
         return _engine.DelayAsync(delay, this, ShutdownToken);
     }
 
-    public Task YieldAsync() => _engine.YieldAsync(this);
+    public Task YieldAsync()
+    {
+        ThrowIfStaleContext();
+        return _engine.YieldAsync(this);
+    }
 
-    public Task RunTaskAsync(Func<Task> action) => _engine.StartHostTask(this, action);
+    public Task RunTaskAsync(Func<Task> action)
+    {
+        ThrowIfStaleContext();
+        var task = _engine.StartHostTask(this, action);
+        _spawnedTasks.Add(task);
+        return task;
+    }
 
-    public Task<T> RunTaskAsync<T>(Func<Task<T>> action) => _engine.StartHostTask(this, action);
+    public Task<T> RunTaskAsync<T>(Func<Task<T>> action)
+    {
+        ThrowIfStaleContext();
+        var task = _engine.StartHostTask(this, action);
+        _spawnedTasks.Add(task);
+        return task;
+    }
 
     /// <summary>
-    /// Simulates an abrupt host crash by cancelling its shutdown token, unbinding all listeners,
-    /// and sending TCP RST to all active connections.
+    /// Simulates an abrupt host crash by bumping its generation, dropping all queued continuations
+    /// and timers from the crashed generation, discarding unflushed writes, unbinding all listeners,
+    /// sending TCP RST to active connections, and cancelling its shutdown token.
     /// </summary>
     public void Crash()
     {
@@ -111,15 +162,20 @@ public sealed class SimHost : IDisposable
             return;
         }
 
+        var crashedGeneration = Generation;
         IsRunning = false;
+        _crashed = true;
+        Generation++;
         _engine.RecordTrace(Name, "host", "crashed");
+        var dropped = _engine.DropHostWork(this, crashedGeneration);
+        _engine.RecordTrace(Name, "host", $"dropped {dropped} tasks on crash");
         FileSystem.SimulateCrash();
         CloseNetworkResources(abortStreams: true);
         _shutdownCts.Cancel();
     }
 
     /// <summary>
-    /// Restarts a crashed host with a fresh shutdown token and re-invokes its registered entrypoint.
+    /// Restarts a crashed host in a fresh generation with a fresh shutdown token and re-invokes its registered entrypoint.
     /// </summary>
     public void Restart()
     {
@@ -135,6 +191,9 @@ public sealed class SimHost : IDisposable
 
         _shutdownCts.Dispose();
         _shutdownCts = new CancellationTokenSource();
+        _crashed = false;
+        Generation++;
+        SyncContext = _engine.CreateHostSyncContext(this, Generation);
         _engine.RecordTrace(Name, "host", "restarting");
         Start();
     }
@@ -160,6 +219,7 @@ public sealed class SimHost : IDisposable
             return;
         }
 
+        var startGeneration = Generation;
         IsRunning = true;
         _runningTask = _engine.StartHostTask(this, async () =>
         {
@@ -173,7 +233,10 @@ public sealed class SimHost : IDisposable
             }
             finally
             {
-                IsRunning = false;
+                if (Generation == startGeneration)
+                {
+                    IsRunning = false;
+                }
             }
         });
     }
@@ -188,9 +251,31 @@ public sealed class SimHost : IDisposable
         }
 
         _disposed = true;
+        var disposedGeneration = Generation;
         IsRunning = false;
+        _crashed = true;
+        Generation++;
+        _engine.DropHostWork(this, disposedGeneration);
         CloseNetworkResources(abortStreams: false);
         _shutdownCts.Dispose();
+    }
+
+    private Task? GetUnhandledFaultTask()
+    {
+        if (_runningTask is { IsFaulted: true })
+        {
+            return _runningTask;
+        }
+
+        foreach (var task in _spawnedTasks)
+        {
+            if (task.IsFaulted && (_observedTasks is null || !_observedTasks.Contains(task)))
+            {
+                return task;
+            }
+        }
+
+        return null;
     }
 
     private void CloseNetworkResources(bool abortStreams)

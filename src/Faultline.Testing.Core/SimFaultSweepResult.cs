@@ -118,6 +118,7 @@ internal static class SimFaultSweepRunner
         {
             Seed = sweepOptions.Seed,
             EnableTracing = enableTracing || (baseOptions?.EnableTracing ?? false),
+            FailOnHostFault = false,
         };
 
         var world = new SimWorld(options);
@@ -225,6 +226,7 @@ internal static class SimFaultSweepRunner
         {
             Seed = sweepOptions.Seed,
             EnableTracing = enableTracing || (baseOptions?.EnableTracing ?? false),
+            FailOnHostFault = false,
         };
 
         var world = new SimWorld(options);

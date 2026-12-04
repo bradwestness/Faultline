@@ -110,6 +110,7 @@ public sealed class SimNetwork
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentOutOfRangeException.ThrowIfNegative(port);
+        EnsureHostActive(host);
 
         var boundPort = port == 0 ? AllocateEphemeralUdpPort(host.Name) : port;
         var key = new EndpointKey(host.Name, boundPort);
@@ -162,6 +163,7 @@ public sealed class SimNetwork
 
     internal void SendDatagram(SimHost fromHost, int fromPort, string targetHostName, int targetPort, ReadOnlyMemory<byte> payload)
     {
+        EnsureHostActive(fromHost);
         if (IPAddress.TryParse(targetHostName, out var parsedIp) && IsMulticastAddress(parsedIp))
         {
             SendMulticastDatagram(fromHost, fromPort, parsedIp, targetPort, payload);
@@ -322,6 +324,7 @@ public sealed class SimNetwork
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(port, 0);
+        EnsureHostActive(host);
 
         var key = new EndpointKey(host.Name, port);
         if (_listeners.ContainsKey(key))
@@ -343,10 +346,12 @@ public sealed class SimNetwork
     {
         ArgumentNullException.ThrowIfNull(fromHost);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetHostName);
+        EnsureHostActive(fromHost);
 
         var resolvedHostName = ResolveTargetHostName(fromHost, targetHostName);
         var connectLatency = SampleLatency(fromHost.Name, resolvedHostName);
         await _engine.DelayAsync(connectLatency, fromHost, SimEventKind.Io, cancellationToken);
+        EnsureHostActive(fromHost);
 
         if (IsBlocked(fromHost.Name, resolvedHostName) || IsBlocked(resolvedHostName, fromHost.Name))
         {
@@ -440,6 +445,15 @@ public sealed class SimNetwork
     internal void UnbindListener(SimListener listener)
     {
         _listeners.Remove(new EndpointKey(listener.HostName, listener.Port));
+    }
+
+    private static void EnsureHostActive(SimHost host)
+    {
+        host.ThrowIfStaleContext();
+        if (host.IsCrashed)
+        {
+            throw new InvalidOperationException($"Simulated host '{host.Name}' has crashed.");
+        }
     }
 
     private SimLinkConfig GetOrCreateLink(string fromHost, string toHost)

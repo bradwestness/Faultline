@@ -20,6 +20,7 @@ public sealed class SimStream : Stream
     private readonly SimEngine _engine;
     private readonly SimNetwork _network;
     private readonly SimHost _localHost;
+    private readonly int _localHostGeneration;
     private readonly SimHost _remoteHost;
     private readonly Queue<byte[]> _receiveQueue = new();
     private readonly Queue<ReadWaiter> _waiters = new();
@@ -37,6 +38,7 @@ public sealed class SimStream : Stream
         _engine = engine;
         _network = network;
         _localHost = localHost;
+        _localHostGeneration = localHost.Generation;
         _remoteHost = remoteHost;
     }
 
@@ -77,7 +79,8 @@ public sealed class SimStream : Stream
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_localClosed, this);
+        _localHost.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_localClosed || !_localHost.IsCurrentGeneration(_localHostGeneration), this);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_localHost, "SimStream.ReadAsync") is { } injected)
         {
@@ -154,7 +157,8 @@ public sealed class SimStream : Stream
 
     private void WriteCore(ReadOnlySpan<byte> buffer)
     {
-        ObjectDisposedException.ThrowIf(_localClosed, this);
+        _localHost.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_localClosed || !_localHost.IsCurrentGeneration(_localHostGeneration), this);
 
         if (_fault is not null)
         {

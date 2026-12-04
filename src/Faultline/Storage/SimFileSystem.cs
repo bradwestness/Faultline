@@ -60,16 +60,21 @@ public sealed class SimFileSystem
     public SimDiskConfig Config { get; } = new();
 
     public FileStream OpenFileStream(string path, FileMode mode, FileAccess access = FileAccess.ReadWrite)
-        => SimFileStream.Create(this, path, mode, access);
+    {
+        _host.ThrowIfStaleContext();
+        return SimFileStream.Create(this, path, mode, access);
+    }
 
     internal byte[]? ReadVisibleSnapshot(string path)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         return _files.TryGetValue(key, out var file) ? file.VisibleBytes?.ToArray() : null;
     }
 
     internal void WriteSnapshot(string path, byte[] data, bool flush)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         ThrowIfDiskFull(key);
         if (!_files.TryGetValue(key, out var file))
@@ -96,6 +101,7 @@ public sealed class SimFileSystem
 
     internal void FlushSync(string path)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         ThrowIfDiskFull(key);
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
@@ -114,12 +120,14 @@ public sealed class SimFileSystem
 
     public bool Exists(string path)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         return _files.TryGetValue(key, out var file) && file.VisibleBytes is not null;
     }
 
     public IReadOnlyList<string> ListFiles(string? prefix = null)
     {
+        _host.ThrowIfStaleContext();
         var normalizedPrefix = string.IsNullOrEmpty(prefix) ? null : NormalizePath(prefix);
         return _files
             .Where(kvp => kvp.Value.VisibleBytes is not null &&
@@ -135,8 +143,10 @@ public sealed class SimFileSystem
         bool flush = false,
         CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         await DelayDiskAsync(cancellationToken, isFsync: flush);
+        _host.ThrowIfStaleContext();
         ThrowIfDiskFull(key);
 
         var copy = data.ToArray();
@@ -167,8 +177,10 @@ public sealed class SimFileSystem
         bool flush = false,
         CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         await DelayDiskAsync(cancellationToken, isFsync: flush);
+        _host.ThrowIfStaleContext();
         ThrowIfDiskFull(key);
 
         if (!_files.TryGetValue(key, out var file))
@@ -206,8 +218,10 @@ public sealed class SimFileSystem
 
     public async Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         await DelayDiskAsync(cancellationToken);
+        _host.ThrowIfStaleContext();
 
         if (!_files.TryGetValue(key, out var file) || file.VisibleBytes is not { } bytes)
         {
@@ -222,8 +236,10 @@ public sealed class SimFileSystem
 
     public async Task FlushAsync(string path, CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         await DelayDiskAsync(cancellationToken, isFsync: true);
+        _host.ThrowIfStaleContext();
         ThrowIfDiskFull(key);
 
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
@@ -237,7 +253,9 @@ public sealed class SimFileSystem
 
     public async Task FlushAllAsync(CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         await DelayDiskAsync(cancellationToken, isFsync: true);
+        _host.ThrowIfStaleContext();
         ThrowIfDiskFull("*");
 
         foreach (var (key, file) in _files)
@@ -254,8 +272,10 @@ public sealed class SimFileSystem
 
     public async Task DeleteAsync(string path, bool flush = false, CancellationToken cancellationToken = default)
     {
+        _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
         await DelayDiskAsync(cancellationToken);
+        _host.ThrowIfStaleContext();
 
         if (!_files.TryGetValue(key, out var file))
         {
@@ -330,7 +350,11 @@ public sealed class SimFileSystem
             delay += fsyncDelay;
         }
 
-        return _engine.DelayAsync(delay, _host, SimEventKind.Io, cancellationToken);
+        // Attribute disk I/O delay to the executing host so crashing that host drops its in-flight
+        // disk continuations, while allowing the world driver (CurrentHost == null) to inspect a
+        // crashed host's durable disk after Crash().
+        var callerHost = SimContext.CurrentHost;
+        return _engine.DelayAsync(delay, callerHost, SimEventKind.Io, cancellationToken);
     }
 
     private static string NormalizePath(string path)

@@ -1,5 +1,6 @@
 <Project>
   <PropertyGroup>
+    <FaultlineRewriterInstalled>true</FaultlineRewriterInstalled>
     <FaultlineRewriteEnabled Condition="'$(FaultlineRewriteEnabled)' == ''">true</FaultlineRewriteEnabled>
     <FaultlineCheckRuntimeAsyncMode Condition="'$(FaultlineCheckRuntimeAsyncMode)' == ''">true</FaultlineCheckRuntimeAsyncMode>
     <FaultlineRewriterDll Condition="'$(FaultlineRewriterDll)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\Faultline.Rewriter.dll</FaultlineRewriterDll>

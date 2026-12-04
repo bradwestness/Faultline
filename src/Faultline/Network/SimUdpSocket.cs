@@ -14,6 +14,7 @@ public sealed class SimUdpSocket : IDisposable
     private readonly SimEngine _engine;
     private readonly SimNetwork _network;
     private readonly SimHost _host;
+    private readonly int _hostGeneration;
     private readonly Queue<SimDatagram> _inbox = new();
     private readonly Queue<TaskCompletionSource<SimDatagram>> _waiters = new();
     private bool _disposed;
@@ -23,6 +24,7 @@ public sealed class SimUdpSocket : IDisposable
         _engine = engine;
         _network = network;
         _host = host;
+        _hostGeneration = host.Generation;
         Port = port;
     }
 
@@ -38,14 +40,16 @@ public sealed class SimUdpSocket : IDisposable
 
     public void JoinMulticastGroup(IPAddress multicastAddress)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _host.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
         ArgumentNullException.ThrowIfNull(multicastAddress);
         _network.JoinMulticastGroup(this, multicastAddress);
     }
 
     public void DropMulticastGroup(IPAddress multicastAddress)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _host.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
         ArgumentNullException.ThrowIfNull(multicastAddress);
         _network.DropMulticastGroup(this, multicastAddress);
     }
@@ -56,7 +60,8 @@ public sealed class SimUdpSocket : IDisposable
         ReadOnlyMemory<byte> payload,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _host.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
         cancellationToken.ThrowIfCancellationRequested();
         _network.SendDatagram(_host, Port, targetHostName, targetPort, payload);
         return ValueTask.CompletedTask;
@@ -64,7 +69,8 @@ public sealed class SimUdpSocket : IDisposable
 
     public Task<SimDatagram> ReceiveFromAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _host.ThrowIfStaleContext();
+        ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimUdpSocket.ReceiveFromAsync") is { } injected)
         {

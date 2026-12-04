@@ -7,6 +7,7 @@ public static class SimContext
 {
     private static readonly AsyncLocal<SimEngine?> CurrentEngineSlot = new();
     private static readonly AsyncLocal<SimHost?> CurrentHostSlot = new();
+    private static readonly AsyncLocal<int> CurrentHostGenerationSlot = new();
 
     public static bool IsSimulating => CurrentEngineSlot.Value is not null;
 
@@ -14,24 +15,29 @@ public static class SimContext
 
     public static SimHost? CurrentHost => CurrentHostSlot.Value;
 
+    internal static int CurrentHostGeneration => CurrentHostGenerationSlot.Value;
+
     internal static SimEngine RequireEngine()
         => CurrentEngineSlot.Value ?? throw new InvalidOperationException("No active Faultline simulation on the current execution context.");
 
-    internal static IDisposable Enter(SimEngine engine, SimHost? host)
+    internal static IDisposable Enter(SimEngine engine, SimHost? host, int hostGeneration = 0)
     {
         var previousEngine = CurrentEngineSlot.Value;
         var previousHost = CurrentHostSlot.Value;
+        var previousGeneration = CurrentHostGenerationSlot.Value;
         CurrentEngineSlot.Value = engine;
         CurrentHostSlot.Value = host;
-        return new Scope(previousEngine, previousHost);
+        CurrentHostGenerationSlot.Value = host is null ? 0 : (hostGeneration > 0 ? hostGeneration : host.Generation);
+        return new Scope(previousEngine, previousHost, previousGeneration);
     }
 
-    private sealed class Scope(SimEngine? previousEngine, SimHost? previousHost) : IDisposable
+    private sealed class Scope(SimEngine? previousEngine, SimHost? previousHost, int previousGeneration) : IDisposable
     {
         public void Dispose()
         {
             CurrentEngineSlot.Value = previousEngine;
             CurrentHostSlot.Value = previousHost;
+            CurrentHostGenerationSlot.Value = previousGeneration;
         }
     }
 }

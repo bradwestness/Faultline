@@ -281,9 +281,19 @@ public sealed class VirtualPrimitivesTests
                 Assert.False(srvStream.CanSeek);
 
                 var buf = new byte[16];
+                var total = 0;
 #pragma warning disable CA1835 // Intentionally exercising byte[] overload on SimNetworkStream
-                var n = await srvStream.ReadAsync(buf, 0, buf.Length, CancellationToken.None);
-                await srvStream.WriteAsync(buf, 0, n, CancellationToken.None);
+                while (total < 4)
+                {
+                    var n = await srvStream.ReadAsync(buf, 0, buf.Length, CancellationToken.None);
+                    if (n == 0)
+                    {
+                        break;
+                    }
+
+                    await srvStream.WriteAsync(buf, 0, n, CancellationToken.None);
+                    total += n;
+                }
 #pragma warning restore CA1835
                 srvStream.Flush();
                 await srvStream.FlushAsync(CancellationToken.None);
@@ -307,9 +317,10 @@ public sealed class VirtualPrimitivesTests
                 Assert.True(stream.DataAvailable);
 
                 var b1 = new byte[2];
-                Assert.Equal(2, stream.Read(b1, 0, 2));
-                Span<byte> b2 = stackalloc byte[2];
-                Assert.Equal(2, stream.Read(b2));
+                Assert.Throws<NotSupportedException>(() => stream.Read(b1, 0, 2));
+                Assert.Equal(2, await stream.ReadAsync(b1.AsMemory(0, 2)));
+                var b2 = new byte[2];
+                Assert.Equal(2, await stream.ReadAsync(b2.AsMemory(0, 2)));
                 Assert.Equal("abcd", Encoding.UTF8.GetString(b1) + Encoding.UTF8.GetString(b2));
                 SimTcpHooks.DisposeClient(client);
             });

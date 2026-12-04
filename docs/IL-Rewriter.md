@@ -83,3 +83,4 @@ However, on `.NET 11` with `<Features>runtime-async=on</Features>`, awaiting a `
 
 - Rewritten assemblies are stamped with `[assembly: FaultlineRewrittenAttribute]`. Subsequent incremental builds automatically skip already-rewritten DLLs.
 - Every hook checks `SimContext.IsSimulating`. When running outside a `SimWorld` (e.g., regular unit tests in the same test assembly), calls fall through to the real BCL with a single null check.
+- **Missing-rewriter protection:** The `Faultline` package ships `buildTransitive/Faultline.targets` which emits MSBuild warning **`FLW002`** if a test project (or a project setting `<FaultlineRewriteAssemblies>`) references `Faultline` without `Faultline.Rewriter` (suppressible via `<FaultlineWarnOnMissingRewriter>false</FaultlineWarnOnMissingRewriter>`). At runtime, call `SimWorld.AssertAssemblyRewritten<T>()` or set `SimWorldOptions.RequiredRewrittenAssemblies` to fail fast if an expected assembly was not rewritten.
