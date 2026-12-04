@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://faultline.westness.cc/sitemap.xml
