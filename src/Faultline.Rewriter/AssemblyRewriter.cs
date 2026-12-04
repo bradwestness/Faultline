@@ -64,15 +64,16 @@ public sealed class AssemblyRewriter
         var faultlineModule = ModuleDefinition.FromFile(faultlineAssemblyPath);
         var importer = module.DefaultImporter;
         var resolvedRules = ResolveRuleTargets(faultlineModule, importer, options);
-        var yieldMethod = options is { HasPreemptionEnabled: true }
-            ? PreemptionInjector.ResolveYieldMethod(faultlineModule, importer)
+        var preemptionHooks = options is { HasPreemptionEnabled: true }
+            ? PreemptionInjector.ResolveHooks(faultlineModule, importer)
             : null;
 
         var rewriteCount = 0;
         var preemptionCount = 0;
+        var modified = false;
         foreach (var type in module.GetAllTypes())
         {
-            var injectPreemptions = yieldMethod is not null && options is not null && PreemptionInjector.ShouldInjectInType(type, options);
+            var injectPreemptions = preemptionHooks is not null && options is not null && PreemptionInjector.ShouldInjectInType(type, options);
             foreach (var method in type.Methods)
             {
                 if (method.CilMethodBody is not { } body)
@@ -80,15 +81,26 @@ public sealed class AssemblyRewriter
                     continue;
                 }
 
-                rewriteCount += RewriteMethodBody(body, resolvedRules);
-                if (injectPreemptions && yieldMethod is not null)
+                var methodRewrites = RewriteMethodBody(body, resolvedRules);
+                rewriteCount += methodRewrites;
+                if (methodRewrites > 0)
                 {
-                    preemptionCount += PreemptionInjector.InjectIntoMethodBody(body, yieldMethod);
+                    modified = true;
+                }
+
+                if (preemptionHooks is not null)
+                {
+                    var (methodPreemptions, methodModified) = PreemptionInjector.InjectIntoMethodBody(body, preemptionHooks, injectPreemptions);
+                    preemptionCount += methodPreemptions;
+                    if (methodModified)
+                    {
+                        modified = true;
+                    }
                 }
             }
         }
 
-        if (rewriteCount == 0 && preemptionCount == 0)
+        if (!modified)
         {
             return new RewriteResult(assemblyPath, Skipped: false, RewrittenCallCount: 0);
         }

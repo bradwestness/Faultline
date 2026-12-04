@@ -69,6 +69,8 @@ By default, tasks only interleave at `await` boundaries. To expose races in lock
 
 From the CLI, pass `--preempt` or `--preempt-types "TypeA;Namespace.*"` to `dotnet fl rewrite`. For hand-placed preemption points in test helpers or custom code, call `Sim.Yield()` directly (it is a no-op outside a `SimWorld`).
 
+**Lock-critical-section safety:** `Faultline.Rewriter` still injects `Sim.Yield()` *before* acquiring `Monitor` / `System.Threading.Lock` so lock acquisition order is explored, while suppressing `Sim.Yield()` inside active `lock` / `Monitor` / `System.Threading.Lock` / `ReaderWriterLockSlim` critical sections (including across inter-procedural helper calls) via `Sim.EnterSyncLock()` / `Sim.ExitSyncLock()`. This prevents another simulated task running on the single simulation OS thread from re-entering a reentrant lock mid-critical-section.
+
 ## .NET 11 `runtime-async=on` Notes
 
 `Faultline.Rewriter` preserves `MethodImplAttributes.Async` and intercepts calls inside `.NET 11` runtime-async methods identically to state-machine async methods.

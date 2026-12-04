@@ -12,7 +12,9 @@ public sealed record RewriteOptions
     /// <summary>
     /// When <see langword="true"/>, injects <c>Faultline.Sim.Yield()</c> before calls to
     /// <c>Interlocked</c>, <c>Volatile</c>, <c>Monitor</c>, and <c>System.Threading.Lock</c>
-    /// across all types in the rewritten assembly.
+    /// (as well as C# <c>volatile</c> field accesses) across all types in the rewritten assembly,
+    /// while suppressing synchronous preemption inside active <c>lock</c>/<c>Monitor</c>/<c>Lock</c>
+    /// critical sections to prevent single-thread reentrancy artifacts.
     /// </summary>
     public bool InjectPreemptionPoints { get; init; }
 
@@ -35,21 +37,27 @@ public sealed record RewriteOptions
         => InjectPreemptionPoints || PreemptionTypes is { Count: > 0 };
 }
 
+internal sealed record PreemptionHooks(
+    IMethodDefOrRef Yield,
+    IMethodDefOrRef EnterSyncLock,
+    IMethodDefOrRef ExitSyncLock);
+
 internal static class PreemptionInjector
 {
     private const string SimTypeFullName = "Faultline.Sim";
     private const string YieldMethodName = "Yield";
+    private const string EnterSyncLockMethodName = "EnterSyncLock";
+    private const string ExitSyncLockMethodName = "ExitSyncLock";
 
-    public static IMethodDefOrRef ResolveYieldMethod(ModuleDefinition faultlineModule, ReferenceImporter importer)
+    public static PreemptionHooks ResolveHooks(ModuleDefinition faultlineModule, ReferenceImporter importer)
     {
         var simType = faultlineModule.TopLevelTypes.FirstOrDefault(t => t.FullName == SimTypeFullName)
             ?? throw new InvalidOperationException($"Type '{SimTypeFullName}' not found in Faultline assembly.");
 
-        var yieldMethod = simType.Methods.FirstOrDefault(
-            m => m.Name == YieldMethodName && m.Signature is { ParameterTypes.Count: 0 } && m.GenericParameters.Count == 0)
-            ?? throw new InvalidOperationException($"Method '{SimTypeFullName}.{YieldMethodName}()' not found in Faultline assembly.");
-
-        return importer.ImportMethod(yieldMethod);
+        return new PreemptionHooks(
+            ResolveVoidParameterlessMethod(simType, YieldMethodName, importer),
+            ResolveVoidParameterlessMethod(simType, EnterSyncLockMethodName, importer),
+            ResolveVoidParameterlessMethod(simType, ExitSyncLockMethodName, importer));
     }
 
     public static bool ShouldInjectInType(TypeDefinition type, RewriteOptions options)
@@ -77,25 +85,7 @@ internal static class PreemptionInjector
             }
 
             var filter = rawFilter.Trim();
-            if (filter.EndsWith('*'))
-            {
-                var prefix = filter[..^1];
-                if (fullName.StartsWith(prefix, StringComparison.Ordinal)
-                    || outerFullName.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-            else if (filter.Contains('.'))
-            {
-                if (string.Equals(fullName, filter, StringComparison.Ordinal)
-                    || string.Equals(outerFullName, filter, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-            else if (string.Equals(simpleName, filter, StringComparison.Ordinal)
-                || string.Equals(outerSimpleName, filter, StringComparison.Ordinal))
+            if (MatchesFilter(filter, fullName, outerFullName, simpleName, outerSimpleName))
             {
                 return true;
             }
@@ -104,68 +94,309 @@ internal static class PreemptionInjector
         return false;
     }
 
-    public static int InjectIntoMethodBody(CilMethodBody body, IMethodDefOrRef yieldMethodRef)
+    public static (int InjectedYields, bool Modified) InjectIntoMethodBody(
+        CilMethodBody body,
+        PreemptionHooks hooks,
+        bool injectYields)
     {
         var instructions = body.Instructions;
-        var matchCount = 0;
-
-        for (var i = 0; i < instructions.Count; i++)
+        if (!HasAnyTargetInstruction(instructions, injectYields))
         {
-            if (instructions[i].OpCode == CilOpCodes.Volatile || IsPreemptionTargetCall(instructions[i]))
-            {
-                matchCount++;
-            }
-        }
-
-        if (matchCount == 0)
-        {
-            return 0;
+            return (0, false);
         }
 
         instructions.ExpandMacros();
 
-        var injected = 0;
+        var protectedInstructions = injectYields
+            ? FindLockProtectedInstructions(body)
+            : null;
+
+        var injectedYields = 0;
+        var modified = false;
         for (var i = 0; i < instructions.Count; i++)
         {
-            // Inject before C# volatile field accesses (volatile. ldfld / stfld / ldsfld / stsfld)
-            // as well as Interlocked, Volatile.*, Monitor.*, and System.Threading.Lock.* calls.
-            var isVolatilePrefix = instructions[i].OpCode == CilOpCodes.Volatile;
-            if (!isVolatilePrefix && !IsPreemptionTargetCall(instructions[i]))
+            var current = instructions[i];
+            var isLockEnter = IsSyncLockEnterCall(current);
+            var isLockExit = !isLockEnter && IsSyncLockExitCall(current);
+
+            if (injectYields
+                && (protectedInstructions is null || !protectedInstructions.Contains(current))
+                && IsYieldCandidate(current))
             {
-                continue;
+                SpliceYieldBefore(instructions, ref i, current.OpCode == CilOpCodes.Volatile, hooks.Yield);
+                injectedYields++;
+                modified = true;
             }
 
-            // Avoid splitting a CIL prefix (e.g., constrained., tail.) from its call instruction.
-            var spliceIndex = i;
-            if (!isVolatilePrefix)
+            if (isLockEnter)
             {
-                while (spliceIndex > 0 && IsPrefixOpCode(instructions[spliceIndex - 1].OpCode))
-                {
-                    spliceIndex--;
-                }
+                instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.EnterSyncLock));
+                i++;
+                modified = true;
             }
+            else if (isLockExit)
+            {
+                instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.ExitSyncLock));
+                i++;
+                modified = true;
+            }
+        }
 
-            // Mutate in-place so existing branch targets and exception handler boundaries land on Sim.Yield().
-            var original = instructions[spliceIndex];
-            var moved = new CilInstruction(original.OpCode, original.Operand);
-            original.OpCode = CilOpCodes.Call;
-            original.Operand = yieldMethodRef;
-            instructions.Insert(spliceIndex + 1, moved);
-
-            injected++;
-            i++;
+        if (!modified)
+        {
+            return (0, false);
         }
 
         instructions.OptimizeMacros();
         instructions.CalculateOffsets();
         body.ComputeMaxStack();
-        return injected;
+        return (injectedYields, true);
+    }
+
+    private static IMethodDefOrRef ResolveVoidParameterlessMethod(
+        TypeDefinition simType,
+        string methodName,
+        ReferenceImporter importer)
+    {
+        var method = simType.Methods.FirstOrDefault(
+            m => m.Name == methodName && m.Signature is { ParameterTypes.Count: 0 } && m.GenericParameters.Count == 0)
+            ?? throw new InvalidOperationException($"Method '{SimTypeFullName}.{methodName}()' not found in Faultline assembly.");
+
+        return importer.ImportMethod(method);
+    }
+
+    private static bool MatchesFilter(
+        string filter,
+        string fullName,
+        string outerFullName,
+        string simpleName,
+        string outerSimpleName)
+    {
+        if (filter.EndsWith('*'))
+        {
+            var prefix = filter[..^1];
+            return fullName.StartsWith(prefix, StringComparison.Ordinal)
+                || outerFullName.StartsWith(prefix, StringComparison.Ordinal);
+        }
+
+        if (filter.Contains('.'))
+        {
+            return string.Equals(fullName, filter, StringComparison.Ordinal)
+                || string.Equals(outerFullName, filter, StringComparison.Ordinal);
+        }
+
+        return string.Equals(simpleName, filter, StringComparison.Ordinal)
+            || string.Equals(outerSimpleName, filter, StringComparison.Ordinal);
+    }
+
+    private static bool HasAnyTargetInstruction(CilInstructionCollection instructions, bool injectYields)
+    {
+        for (var i = 0; i < instructions.Count; i++)
+        {
+            var instr = instructions[i];
+            if (IsSyncLockEnterCall(instr) || IsSyncLockExitCall(instr))
+            {
+                return true;
+            }
+
+            if (injectYields && IsYieldCandidate(instr))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsYieldCandidate(CilInstruction instruction)
+        => instruction.OpCode == CilOpCodes.Volatile || IsPreemptionTargetCall(instruction);
+
+    private static void SpliceYieldBefore(
+        CilInstructionCollection instructions,
+        ref int index,
+        bool isVolatilePrefix,
+        IMethodDefOrRef yieldMethodRef)
+    {
+        // Avoid splitting a CIL prefix (e.g., constrained., tail.) from its call instruction.
+        var spliceIndex = index;
+        if (!isVolatilePrefix)
+        {
+            while (spliceIndex > 0 && IsPrefixOpCode(instructions[spliceIndex - 1].OpCode))
+            {
+                spliceIndex--;
+            }
+        }
+
+        // Mutate in-place so existing branch targets and exception handler boundaries land on Sim.Yield().
+        var original = instructions[spliceIndex];
+        var moved = new CilInstruction(original.OpCode, original.Operand);
+        original.OpCode = CilOpCodes.Call;
+        original.Operand = yieldMethodRef;
+        instructions.Insert(spliceIndex + 1, moved);
+        index++;
+    }
+
+    private static HashSet<CilInstruction>? FindLockProtectedInstructions(CilMethodBody body)
+    {
+        if (body.ExceptionHandlers.Count == 0)
+        {
+            return null;
+        }
+
+        var instructions = body.Instructions;
+        instructions.CalculateOffsets();
+
+        var indexByOffset = new Dictionary<int, int>(instructions.Count);
+        for (var i = 0; i < instructions.Count; i++)
+        {
+            indexByOffset[instructions[i].Offset] = i;
+        }
+
+        HashSet<CilInstruction>? protectedSet = null;
+        foreach (var handler in body.ExceptionHandlers)
+        {
+            if (handler.HandlerType != CilExceptionHandlerType.Finally)
+            {
+                continue;
+            }
+
+            var handlerStart = ResolveLabelIndex(handler.HandlerStart, indexByOffset, instructions.Count);
+            var handlerEnd = ResolveLabelIndex(handler.HandlerEnd, indexByOffset, instructions.Count);
+            if (!RangeContainsSyncLockExit(instructions, handlerStart, handlerEnd))
+            {
+                continue;
+            }
+
+            protectedSet ??= new HashSet<CilInstruction>(ReferenceEqualityComparer.Instance);
+            AddInstructionRange(protectedSet, instructions, handlerStart, handlerEnd);
+
+            var tryStart = ResolveLabelIndex(handler.TryStart, indexByOffset, instructions.Count);
+            var tryEnd = ResolveLabelIndex(handler.TryEnd, indexByOffset, instructions.Count);
+
+            // For `lock (object)`, Roslyn emits `Monitor.Enter(obj, ref lockTaken)` at the start of `.try`.
+            // Keep `Sim.Yield()` before that Enter call so tasks still interleave at lock acquisition,
+            // and protect everything after it inside the try body.
+            // For `lock (System.Threading.Lock)`, `Lock.EnterScope()` sits before `.try`, so the entire
+            // try body is already inside the critical section.
+            var protectedStart = FindFirstSyncLockEnterIndex(instructions, tryStart, tryEnd) is { } enterIdx
+                ? enterIdx + 1
+                : tryStart;
+            AddInstructionRange(protectedSet, instructions, protectedStart, tryEnd);
+        }
+
+        return protectedSet;
+    }
+
+    private static int ResolveLabelIndex(
+        ICilLabel? label,
+        Dictionary<int, int> indexByOffset,
+        int defaultEnd)
+    {
+        if (label is not null && indexByOffset.TryGetValue(label.Offset, out var index))
+        {
+            return index;
+        }
+
+        return defaultEnd;
+    }
+
+    private static bool RangeContainsSyncLockExit(CilInstructionCollection instructions, int start, int end)
+    {
+        for (var i = start; i < end && i < instructions.Count; i++)
+        {
+            if (IsSyncLockExitCall(instructions[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int? FindFirstSyncLockEnterIndex(CilInstructionCollection instructions, int start, int end)
+    {
+        for (var i = start; i < end && i < instructions.Count; i++)
+        {
+            if (IsSyncLockEnterCall(instructions[i]))
+            {
+                return i;
+            }
+        }
+
+        return null;
+    }
+
+    private static void AddInstructionRange(
+        HashSet<CilInstruction> set,
+        CilInstructionCollection instructions,
+        int start,
+        int end)
+    {
+        for (var i = start; i < end && i < instructions.Count; i++)
+        {
+            set.Add(instructions[i]);
+        }
     }
 
     private static bool IsPreemptionTargetCall(CilInstruction instruction)
     {
+        if (!TryGetCalledMethod(instruction, out var declaringType, out var methodName))
+        {
+            return false;
+        }
+
+        return declaringType switch
+        {
+            "System.Threading.Interlocked" => true,
+            "System.Threading.Volatile" => true,
+            "System.Threading.Monitor" => methodName is "Enter" or "TryEnter" or "Wait" or "Pulse" or "PulseAll",
+            "System.Threading.Lock" => methodName is "Enter" or "TryEnter" or "EnterScope",
+            _ => false,
+        };
+    }
+
+    private static bool IsSyncLockEnterCall(CilInstruction instruction)
+    {
+        if (!TryGetCalledMethod(instruction, out var declaringType, out var methodName))
+        {
+            return false;
+        }
+
+        return declaringType switch
+        {
+            "System.Threading.Monitor" => methodName == "Enter",
+            "System.Threading.Lock" => methodName is "Enter" or "EnterScope",
+            "System.Threading.ReaderWriterLockSlim" => methodName is "EnterReadLock" or "EnterWriteLock" or "EnterUpgradeableReadLock",
+            _ => false,
+        };
+    }
+
+    private static bool IsSyncLockExitCall(CilInstruction instruction)
+    {
+        if (!TryGetCalledMethod(instruction, out var declaringType, out var methodName))
+        {
+            return false;
+        }
+
+        return declaringType switch
+        {
+            "System.Threading.Monitor" => methodName == "Exit",
+            "System.Threading.Lock" => methodName == "Exit",
+            "System.Threading.Lock+Scope" or "System.Threading.Lock/Scope" => methodName == "Dispose",
+            "System.Threading.ReaderWriterLockSlim" => methodName is "ExitReadLock" or "ExitWriteLock" or "ExitUpgradeableReadLock",
+            _ => false,
+        };
+    }
+
+    private static bool TryGetCalledMethod(
+        CilInstruction instruction,
+        out string declaringType,
+        out string methodName)
+    {
         if (instruction.OpCode != CilOpCodes.Call && instruction.OpCode != CilOpCodes.Callvirt)
         {
+            declaringType = string.Empty;
+            methodName = string.Empty;
             return false;
         }
 
@@ -178,20 +409,14 @@ internal static class PreemptionInjector
 
         if (methodRef?.DeclaringType is null || methodRef.Name is null)
         {
+            declaringType = string.Empty;
+            methodName = string.Empty;
             return false;
         }
 
-        var declaringType = methodRef.DeclaringType.FullName;
-        var methodName = methodRef.Name.Value;
-
-        return declaringType switch
-        {
-            "System.Threading.Interlocked" => true,
-            "System.Threading.Volatile" => true,
-            "System.Threading.Monitor" => methodName is "Enter" or "TryEnter" or "Wait" or "Pulse" or "PulseAll",
-            "System.Threading.Lock" => methodName is "Enter" or "TryEnter" or "EnterScope",
-            _ => false,
-        };
+        declaringType = methodRef.DeclaringType.FullName;
+        methodName = methodRef.Name.Value;
+        return true;
     }
 
     private static bool IsPrefixOpCode(CilOpCode opCode)

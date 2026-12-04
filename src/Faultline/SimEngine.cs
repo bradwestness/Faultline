@@ -30,6 +30,7 @@ public sealed class SimEngine
     private int _pendingTimerCount;
     private int _pendingIoCount;
     private int _syncPreemptionDepth;
+    private int _syncLockHoldDepth;
 
     internal SimEngine(SimWorldOptions options)
     {
@@ -510,9 +511,19 @@ public sealed class SimEngine
         return false;
     }
 
+    internal void EnterSyncLock() => _syncLockHoldDepth++;
+
+    internal void ExitSyncLock()
+    {
+        if (_syncLockHoldDepth > 0)
+        {
+            _syncLockHoldDepth--;
+        }
+    }
+
     internal void PreemptSync()
     {
-        if (_readyQueue.Count == 0 || _syncPreemptionDepth >= _options.MaxSyncPreemptionDepth)
+        if (_syncLockHoldDepth > 0 || _readyQueue.Count == 0 || _syncPreemptionDepth >= _options.MaxSyncPreemptionDepth)
         {
             return;
         }
@@ -597,6 +608,7 @@ public sealed class SimEngine
     internal void ExecuteWithContext(SimHost? host, int hostGeneration, Action callback)
     {
         var previousSyncCtx = SynchronizationContext.Current;
+        var previousLockHoldDepth = _syncLockHoldDepth;
         SynchronizationContext.SetSynchronizationContext(host?.SyncContext ?? _syncContext);
         try
         {
@@ -607,6 +619,7 @@ public sealed class SimEngine
         }
         finally
         {
+            _syncLockHoldDepth = previousLockHoldDepth;
             SynchronizationContext.SetSynchronizationContext(previousSyncCtx);
         }
     }

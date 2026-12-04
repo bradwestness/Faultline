@@ -11,6 +11,8 @@ public sealed class SimPreemptionTests
     public void SimYield_OutsideSimulation_IsNoOp()
     {
         Sim.Yield();
+        Sim.EnterSyncLock();
+        Sim.ExitSyncLock();
         Assert.False(SimContext.IsSimulating);
     }
 
@@ -286,6 +288,179 @@ public sealed class SimPreemptionTests
 
         Assert.True(monitorOrders.Count > 1, "Expected Monitor preemption to explore multiple orderings.");
         Assert.True(lockOrders.Count > 1, "Expected Lock preemption to explore multiple orderings.");
+    }
+
+    [Fact]
+    public void PreemptionInsideLockAndMonitorCriticalSections_NeverCausesSameThreadReentrancy()
+    {
+        for (ulong seed = 1; seed <= 50; seed++)
+        {
+            var lockState = new UnmodifiedLockFreeState();
+            var lockWins = 0;
+            new SimWorld(seed).Run(async sim =>
+            {
+                var tasks = Enumerable.Range(0, 6)
+                    .Select(i => sim.AddHost($"l-{i}").RunTaskAsync(() =>
+                    {
+                        if (lockState.TryInitUnderLock())
+                        {
+                            lockWins++;
+                        }
+
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+                await Task.WhenAll(tasks);
+            });
+            Assert.Equal(1, lockWins);
+            Assert.Equal(1, lockState.LockInitWinners);
+
+            var monitorState = new UnmodifiedLockFreeState();
+            var monitorWins = 0;
+            new SimWorld(seed).Run(async sim =>
+            {
+                var tasks = Enumerable.Range(0, 6)
+                    .Select(i => sim.AddHost($"m-{i}").RunTaskAsync(() =>
+                    {
+                        if (monitorState.TryInitUnderMonitor())
+                        {
+                            monitorWins++;
+                        }
+
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+                await Task.WhenAll(tasks);
+            });
+            Assert.Equal(1, monitorWins);
+            Assert.Equal(1, monitorState.MonitorInitWinners);
+
+            // Inter-procedural helper called inside lock (_lockGate) and lock (_monitorGate) must also never re-enter.
+            var helperLockState = new UnmodifiedLockFreeState();
+            var helperLockWins = 0;
+            new SimWorld(seed).Run(async sim =>
+            {
+                var tasks = Enumerable.Range(0, 6)
+                    .Select(i => sim.AddHost($"hl-{i}").RunTaskAsync(() =>
+                    {
+                        if (helperLockState.TryInitViaHelperUnderLock())
+                        {
+                            helperLockWins++;
+                        }
+
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+                await Task.WhenAll(tasks);
+            });
+            Assert.Equal(1, helperLockWins);
+            Assert.Equal(1, helperLockState.HelperInitWinners);
+
+            var helperMonitorState = new UnmodifiedLockFreeState();
+            var helperMonitorWins = 0;
+            new SimWorld(seed).Run(async sim =>
+            {
+                var tasks = Enumerable.Range(0, 6)
+                    .Select(i => sim.AddHost($"hm-{i}").RunTaskAsync(() =>
+                    {
+                        if (helperMonitorState.TryInitViaHelperUnderMonitor())
+                        {
+                            helperMonitorWins++;
+                        }
+
+                        return Task.CompletedTask;
+                    }))
+                    .ToArray();
+                await Task.WhenAll(tasks);
+            });
+            Assert.Equal(1, helperMonitorWins);
+            Assert.Equal(1, helperMonitorState.HelperInitWinners);
+        }
+
+        // Exception thrown inside lock must restore lock-hold depth so subsequent preemption outside lock still works.
+        var log = new List<string>();
+        var world = new SimWorld(new SimWorldOptions
+        {
+            Seed = 1,
+            SchedulingPolicy = SimSchedulingPolicy.Fifo,
+        });
+        world.Run(async sim =>
+        {
+            var state = new UnmodifiedLockFreeState();
+            Assert.Throws<InvalidOperationException>(() => state.ThrowInsideLock());
+
+            var a = sim.AddHost("a").RunTaskAsync(() =>
+            {
+                log.Add("a1");
+                Sim.Yield();
+                log.Add("a2");
+                return Task.CompletedTask;
+            });
+            var b = sim.AddHost("b").RunTaskAsync(() =>
+            {
+                log.Add("b1");
+                return Task.CompletedTask;
+            });
+            await Task.WhenAll(a, b);
+        });
+        Assert.Equal(["a1", "b1", "a2"], log);
+    }
+
+    [Fact]
+    public void AssemblyRewriter_SkipsYieldInjectionInsideLockProtectedFinallyBlocks()
+    {
+        const string source = """
+            using System.Threading;
+            namespace Sample.Locked
+            {
+                public sealed class GuardedInit
+                {
+                    private readonly Lock _lock = new();
+                    private readonly object _obj = new();
+                    private int _a;
+                    private int _b;
+
+                    public void InitLock()
+                    {
+                        if (Volatile.Read(ref _a) == 1) return;
+                        lock (_lock)
+                        {
+                            Interlocked.Increment(ref _b);
+                            Volatile.Write(ref _a, 1);
+                        }
+                    }
+
+                    public void InitMonitor()
+                    {
+                        if (Volatile.Read(ref _b) == 1) return;
+                        lock (_obj)
+                        {
+                            Interlocked.Increment(ref _a);
+                            Volatile.Write(ref _b, 1);
+                        }
+                    }
+                }
+            }
+            """;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-lock-skip-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var dll = CompileToTempDll(source, Path.Combine(tempDir, "locked.dll"));
+            var result = new AssemblyRewriter().RewriteFile(
+                dll,
+                typeof(SimWorld).Assembly.Location,
+                new RewriteOptions { InjectPreemptionPoints = true });
+
+            // InitLock: Volatile.Read (outside) + Lock.EnterScope = 2 yields (Interlocked + Volatile.Write inside lock skipped).
+            // InitMonitor: Volatile.Read (outside) + Monitor.Enter = 2 yields (Interlocked + Volatile.Write inside lock skipped).
+            Assert.Equal(4, result.InjectedPreemptionCount);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     [Fact]
