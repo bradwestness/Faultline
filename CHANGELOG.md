@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-05
+
 ### Added
 - **Documentation — Faultline vs. Microsoft Coyote:** Added a side-by-side comparison guide ([`docs/Faultline-vs-Coyote.md`](docs/Faultline-vs-Coyote.md)), Wiki navigation links, a landing-page comparison section (`site/index.html` `#vs-coyote`), and a `README.md` summary highlighting how Faultline's DST model differs from Coyote's CCT approach and when to reach for Faultline.
 - **MSBuild Analyzer Opt-Out (`FaultlineAnalyzersEnabled`):** Bundled `buildTransitive/Faultline.Analyzers.props` in `Faultline.Analyzers` exposing `FaultlineAnalyzersEnabled`, `FaultlineRewriteEnabled`, and `FaultlineRewriteAssemblies` as compiler-visible properties so non-simulation projects (such as real-thread stress tests or benchmarks) can opt out with `<FaultlineAnalyzersEnabled>false</FaultlineAnalyzersEnabled>`.
