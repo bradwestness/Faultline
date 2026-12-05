@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="FaultlineAnalyzersEnabled" />
+    <CompilerVisibleProperty Include="FaultlineRewriteEnabled" />
+    <CompilerVisibleProperty Include="FaultlineRewriteAssemblies" />
+  </ItemGroup>
+</Project>

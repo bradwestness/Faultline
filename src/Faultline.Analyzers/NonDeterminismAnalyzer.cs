@@ -23,6 +23,15 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
     public const string ConfigureAwaitFalseId = "FL0007";
 
     private const string Category = "Faultline.Determinism";
+    private const int ContinueOnCapturedContextFlag = 1;
+
+    private static readonly ImmutableArray<string> ConfigureAwaitTargetMetadataNames = ImmutableArray.Create(
+        "System.Threading.Tasks.Task",
+        "System.Threading.Tasks.Task`1",
+        "System.Threading.Tasks.ValueTask",
+        "System.Threading.Tasks.ValueTask`1",
+        "System.Threading.Tasks.TaskAsyncEnumerableExtensions",
+        "System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1");
 
     private static readonly DiagnosticDescriptor NewThreadRule = new(
         NewThreadId,
@@ -74,8 +83,8 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor ConfigureAwaitFalseRule = new(
         ConfigureAwaitFalseId,
-        title: "Avoid ConfigureAwait(false) in simulated code",
-        messageFormat: "'ConfigureAwait(false)' bypasses Faultline's deterministic SynchronizationContext and may allow continuations to escape onto the real ThreadPool",
+        title: "Avoid ConfigureAwait(false) in unrewritten simulated code",
+        messageFormat: "'ConfigureAwait' without 'ContinueOnCapturedContext' bypasses Faultline's deterministic SynchronizationContext in unrewritten assemblies and may allow continuations to escape onto the real ThreadPool; this call is automatically virtualized when the assembly is rewritten by Faultline.Rewriter",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -94,11 +103,48 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterOperationAction(AnalyzeObjectCreation, OperationKind.ObjectCreation);
-        context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
-        context.RegisterSymbolAction(AnalyzeMethodSymbol, SymbolKind.Method);
-        context.RegisterSyntaxNodeAction(AnalyzeUnsafeStatement, SyntaxKind.UnsafeStatement);
-        context.RegisterSyntaxNodeAction(AnalyzeDestructor, SyntaxKind.DestructorDeclaration);
+        context.RegisterCompilationStartAction(AnalyzeCompilationStart);
+    }
+
+    private static void AnalyzeCompilationStart(CompilationStartAnalysisContext compilationContext)
+    {
+        var globalOptions = compilationContext.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
+        if (AnalyzerBuildProperties.IsDisabled(globalOptions))
+        {
+            return;
+        }
+
+        var compilation = compilationContext.Compilation;
+        var suppressConfigureAwait = AnalyzerBuildProperties.IsAssemblyRewritten(compilation.AssemblyName, globalOptions);
+        var configureAwaitTargets = suppressConfigureAwait
+            ? ImmutableArray<INamedTypeSymbol>.Empty
+            : ResolveConfigureAwaitTargets(compilation);
+        var configureAwaitOptionsType = suppressConfigureAwait
+            ? null
+            : compilation.GetTypeByMetadataName("System.Threading.Tasks.ConfigureAwaitOptions");
+
+        compilationContext.RegisterOperationAction(AnalyzeObjectCreation, OperationKind.ObjectCreation);
+        compilationContext.RegisterOperationAction(
+            opContext => AnalyzeInvocation(opContext, configureAwaitTargets, configureAwaitOptionsType),
+            OperationKind.Invocation);
+        compilationContext.RegisterSymbolAction(AnalyzeMethodSymbol, SymbolKind.Method);
+        compilationContext.RegisterSyntaxNodeAction(AnalyzeUnsafeStatement, SyntaxKind.UnsafeStatement);
+        compilationContext.RegisterSyntaxNodeAction(AnalyzeDestructor, SyntaxKind.DestructorDeclaration);
+    }
+
+    private static ImmutableArray<INamedTypeSymbol> ResolveConfigureAwaitTargets(Compilation compilation)
+    {
+        var builder = ImmutableArray.CreateBuilder<INamedTypeSymbol>(ConfigureAwaitTargetMetadataNames.Length);
+        foreach (var metadataName in ConfigureAwaitTargetMetadataNames)
+        {
+            var symbol = compilation.GetTypeByMetadataName(metadataName);
+            if (symbol is not null)
+            {
+                builder.Add(symbol);
+            }
+        }
+
+        return builder.ToImmutable();
     }
 
     private static void AnalyzeObjectCreation(OperationAnalysisContext context)
@@ -110,7 +156,10 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context)
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        ImmutableArray<INamedTypeSymbol> configureAwaitTargets,
+        INamedTypeSymbol? configureAwaitOptionsType)
     {
         var invocation = (IInvocationOperation)context.Operation;
         var method = invocation.TargetMethod;
@@ -128,7 +177,8 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (method.Name == "ConfigureAwait" && IsConfigureAwaitFalse(invocation))
+        if (method.Name == "ConfigureAwait"
+            && IsConfigureAwaitWithoutCapturedContext(invocation, configureAwaitTargets, configureAwaitOptionsType))
         {
             context.ReportDiagnostic(Diagnostic.Create(ConfigureAwaitFalseRule, invocation.Syntax.GetLocation()));
             return;
@@ -142,15 +192,60 @@ public sealed class NonDeterminismAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool IsConfigureAwaitFalse(IInvocationOperation invocation)
+    private static bool IsConfigureAwaitWithoutCapturedContext(
+        IInvocationOperation invocation,
+        ImmutableArray<INamedTypeSymbol> configureAwaitTargets,
+        INamedTypeSymbol? configureAwaitOptionsType)
     {
-        if (invocation.Arguments.Length != 1)
+        if (configureAwaitTargets.IsEmpty)
         {
             return false;
         }
 
-        var constant = invocation.Arguments[0].Value.ConstantValue;
-        return constant.HasValue && constant.Value is false;
+        var originalContainingType = invocation.TargetMethod.ContainingType?.OriginalDefinition;
+        if (originalContainingType is null || !ContainsSymbol(configureAwaitTargets, originalContainingType))
+        {
+            return false;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            var parameterType = argument.Parameter?.Type;
+            if (parameterType is null)
+            {
+                continue;
+            }
+
+            if (parameterType.SpecialType == SpecialType.System_Boolean)
+            {
+                var constant = argument.Value.ConstantValue;
+                return constant.HasValue && constant.Value is false;
+            }
+
+            if (configureAwaitOptionsType is not null
+                && SymbolEqualityComparer.Default.Equals(parameterType, configureAwaitOptionsType))
+            {
+                var constant = argument.Value.ConstantValue;
+                return constant.HasValue
+                    && constant.Value is int intValue
+                    && (intValue & ContinueOnCapturedContextFlag) == 0;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsSymbol(ImmutableArray<INamedTypeSymbol> targets, ISymbol candidate)
+    {
+        foreach (var target in targets)
+        {
+            if (SymbolEqualityComparer.Default.Equals(target, candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void AnalyzeMethodSymbol(SymbolAnalysisContext context)

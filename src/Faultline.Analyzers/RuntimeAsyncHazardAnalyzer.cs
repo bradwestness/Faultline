@@ -37,6 +37,11 @@ public sealed class RuntimeAsyncHazardAnalyzer : DiagnosticAnalyzer
 
         context.RegisterCompilationStartAction(compilationContext =>
         {
+            if (AnalyzerBuildProperties.IsDisabled(compilationContext.Options.AnalyzerConfigOptionsProvider.GlobalOptions))
+            {
+                return;
+            }
+
             var compilation = compilationContext.Compilation;
             if (!IsRuntimeAsyncEnabled(compilation))
             {

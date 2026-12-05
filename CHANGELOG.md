@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Documentation — Faultline vs. Microsoft Coyote:** Added a side-by-side comparison guide ([`docs/Faultline-vs-Coyote.md`](docs/Faultline-vs-Coyote.md)), Wiki navigation links, a landing-page comparison section (`site/index.html` `#vs-coyote`), and a `README.md` summary highlighting how Faultline's DST model differs from Coyote's CCT approach and when to reach for Faultline.
+- **MSBuild Analyzer Opt-Out (`FaultlineAnalyzersEnabled`):** Bundled `buildTransitive/Faultline.Analyzers.props` in `Faultline.Analyzers` exposing `FaultlineAnalyzersEnabled`, `FaultlineRewriteEnabled`, and `FaultlineRewriteAssemblies` as compiler-visible properties so non-simulation projects (such as real-thread stress tests or benchmarks) can opt out with `<FaultlineAnalyzersEnabled>false</FaultlineAnalyzersEnabled>`.
+
+### Fixed
+- **Analyzer `FL0007` Precision & Rewriter Awareness (`NonDeterminismAnalyzer`):** Restricted `FL0007` to BCL awaitable types (`Task`, `Task<T>`, `ValueTask`, `ValueTask<T>`, `TaskAsyncEnumerableExtensions`, `ConfiguredCancelableAsyncEnumerable<T>`) instead of name-only `ConfigureAwait` matching (eliminating false positives on user-defined lookalike methods); added detection for `ConfigureAwait(ConfigureAwaitOptions)` without `ContinueOnCapturedContext` (such as `ConfigureAwaitOptions.None` and `SuppressThrowing`) and extension-method `IAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)`; updated the diagnostic text to clarify that `Faultline.Rewriter` virtualizes `ConfigureAwait` in rewritten assemblies; and automatically suppressed `FL0007` when the compiling assembly is listed in `<FaultlineRewriteAssemblies>` (unless `<FaultlineRewriteEnabled>` is `false`).
 
 ## [1.6.1] - 2026-12-03
 

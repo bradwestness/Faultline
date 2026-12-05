@@ -116,20 +116,146 @@ public sealed class NonDeterminismAnalyzerTests
     public async Task ReportsFL0007_OnConfigureAwaitFalse_ButAllowsConfigureAwaitTrue()
     {
         const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public class Demo
+            {
+                public async Task RunAsync(
+                    Task<int> taskOfInt,
+                    ValueTask valueTask,
+                    ValueTask<int> valueTaskOfInt,
+                    IAsyncEnumerable<int> stream,
+                    IAsyncDisposable disposable,
+                    CancellationToken ct,
+                    bool flag)
+                {
+                    await Task.CompletedTask.ConfigureAwait(false);
+                    await taskOfInt.ConfigureAwait(false);
+                    await valueTask.ConfigureAwait(false);
+                    await valueTaskOfInt.ConfigureAwait(false);
+                    await foreach (var _ in stream.ConfigureAwait(false)) { }
+                    await foreach (var _ in stream.WithCancellation(ct).ConfigureAwait(false)) { }
+                    await disposable.ConfigureAwait(false);
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.None);
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    await taskOfInt.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+
+                    // Allowed calls:
+                    await Task.CompletedTask.ConfigureAwait(true);
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext);
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                    await Task.CompletedTask.ConfigureAwait(flag);
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var fl0007 = diagnostics.Where(d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId).ToArray();
+        Assert.Equal(10, fl0007.Length);
+        Assert.All(fl0007, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
+    }
+
+    [Fact]
+    public async Task DoesNotReportFL0007_OnNonBclConfigureAwaitLookalike()
+    {
+        const string source = """
+            public sealed class Lookalike
+            {
+                public Lookalike ConfigureAwait(bool b) => this;
+            }
+
+            public static class Demo
+            {
+                public static void Run() => _ = new Lookalike().ConfigureAwait(false);
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        Assert.DoesNotContain(diagnostics, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
+    }
+
+    [Fact]
+    public async Task SuppressesFL0007_WhenAssemblyIsListedInFaultlineRewriteAssemblies()
+    {
+        const string source = """
             using System.Threading.Tasks;
             public class Demo
             {
                 public async Task RunAsync()
                 {
                     await Task.CompletedTask.ConfigureAwait(false);
-                    await Task.CompletedTask.ConfigureAwait(true);
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.None);
                 }
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
-        var fl0007 = Assert.Single(diagnostics, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
-        Assert.Equal(DiagnosticSeverity.Info, fl0007.Severity);
+        // Assembly listed (with .dll suffix and different casing) -> FL0007 suppressed.
+        var rewritten = await AnalyzeAsync(
+            source,
+            assemblyName: "MyApp.Core",
+            globalOptions: new Dictionary<string, string>
+            {
+                ["build_property.FaultlineRewriteAssemblies"] = "Other.Lib; myapp.core.dll",
+            });
+        Assert.DoesNotContain(rewritten, d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId);
+
+        // Assembly listed, but FaultlineRewriteEnabled=false -> FL0007 still reported.
+        var rewriteDisabled = await AnalyzeAsync(
+            source,
+            assemblyName: "MyApp.Core",
+            globalOptions: new Dictionary<string, string>
+            {
+                ["build_property.FaultlineRewriteEnabled"] = "false",
+                ["build_property.FaultlineRewriteAssemblies"] = "MyApp.Core",
+            });
+        Assert.Equal(2, rewriteDisabled.Count(d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId));
+
+        // Different assembly listed -> FL0007 still reported.
+        var notListed = await AnalyzeAsync(
+            source,
+            assemblyName: "MyApp.Tests",
+            globalOptions: new Dictionary<string, string>
+            {
+                ["build_property.FaultlineRewriteAssemblies"] = "MyApp.Core",
+            });
+        Assert.Equal(2, notListed.Count(d => d.Id == NonDeterminismAnalyzer.ConfigureAwaitFalseId));
+    }
+
+    [Fact]
+    public async Task SuppressesAllDiagnostics_WhenFaultlineAnalyzersEnabledIsFalse()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            public class Demo
+            {
+                public async Task RunAsync()
+                {
+                    _ = new Thread(() => { });
+                    Parallel.For(0, 4, _ => { });
+                    Thread.Sleep(1);
+                    await Task.CompletedTask.ConfigureAwait(false);
+                    _ = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+            """;
+
+        var disabledOptions = new Dictionary<string, string>
+        {
+            ["build_property.FaultlineAnalyzersEnabled"] = "false",
+        };
+
+        var nonDetDiagnostics = await AnalyzeAsync(source, globalOptions: disabledOptions);
+        Assert.Empty(nonDetDiagnostics);
+
+        var runtimeAsyncDiagnostics = await AnalyzeRuntimeAsyncHazardAsync(
+            source,
+            runtimeAsyncOn: true,
+            referenceFaultline: true,
+            globalOptions: disabledOptions);
+        Assert.Empty(runtimeAsyncDiagnostics);
     }
 
     [Fact]
@@ -225,7 +351,8 @@ public sealed class NonDeterminismAnalyzerTests
         string source,
         bool runtimeAsyncOn,
         bool referenceFaultline,
-        string assemblyName = "AnalyzerTestAssembly")
+        string assemblyName = "AnalyzerTestAssembly",
+        IReadOnlyDictionary<string, string>? globalOptions = null)
     {
         var parseOptions = runtimeAsyncOn
             ? CSharpParseOptions.Default.WithFeatures([new KeyValuePair<string, string>("runtime-async", "on")])
@@ -244,23 +371,55 @@ public sealed class NonDeterminismAnalyzerTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-        var withAnalyzers = compilation.WithAnalyzers([new RuntimeAsyncHazardAnalyzer()]);
+        var analyzerOptions = CreateAnalyzerOptions(globalOptions);
+        var withAnalyzers = compilation.WithAnalyzers([new RuntimeAsyncHazardAnalyzer()], analyzerOptions);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, bool allowUnsafe = false)
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
+        string source,
+        bool allowUnsafe = false,
+        string assemblyName = "AnalyzerTestAssembly",
+        IReadOnlyDictionary<string, string>? globalOptions = null)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
         var references = GetCoreMetadataReferences();
 
         var compilation = CSharpCompilation.Create(
-            "AnalyzerTestAssembly",
+            assemblyName,
             [syntaxTree],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: allowUnsafe));
 
-        var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
+        var analyzerOptions = CreateAnalyzerOptions(globalOptions);
+        var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()], analyzerOptions);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+    }
+
+    private static AnalyzerOptions CreateAnalyzerOptions(IReadOnlyDictionary<string, string>? globalOptions)
+    {
+        return new AnalyzerOptions(
+            ImmutableArray<AdditionalText>.Empty,
+            new DictionaryAnalyzerConfigOptionsProvider(globalOptions ?? new Dictionary<string, string>()));
+    }
+
+    private sealed class DictionaryAnalyzerConfigOptionsProvider(IReadOnlyDictionary<string, string> globalValues)
+        : AnalyzerConfigOptionsProvider
+    {
+        private readonly AnalyzerConfigOptions _globalOptions = new DictionaryAnalyzerConfigOptions(globalValues);
+        private static readonly AnalyzerConfigOptions Empty = new DictionaryAnalyzerConfigOptions(new Dictionary<string, string>());
+
+        public override AnalyzerConfigOptions GlobalOptions => _globalOptions;
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Empty;
+    }
+
+    private sealed class DictionaryAnalyzerConfigOptions(IReadOnlyDictionary<string, string> values)
+        : AnalyzerConfigOptions
+    {
+        public override bool TryGetValue(string key, out string value) => values.TryGetValue(key, out value!);
     }
 
     private static List<MetadataReference> GetCoreMetadataReferences()
