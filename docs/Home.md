@@ -15,4 +15,5 @@ Faultline executes concurrent and distributed C# `async`/`await` code inside a *
 
 - [[Getting Started|Getting-Started]] — Run your first deterministic simulation.
 - [[IL Rewriter|IL-Rewriter]] — How `Faultline.Rewriter` transparently intercepts BCL calls via `AsmResolver.DotNet`.
+- [[Faultline vs. Coyote|Faultline-vs-Coyote]] — How Faultline's deterministic simulation testing differs from Microsoft Coyote, and when to reach for Faultline instead.
 - [[Architecture|Architecture]] — Discrete-event loop, `SimTaskScheduler`, `SimSynchronizationContext`, and `AsyncLocal<SimHost>`.

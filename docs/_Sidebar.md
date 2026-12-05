@@ -7,6 +7,7 @@
 - [[Analyzers|Analyzers]]
 - [[CLI Tool|CLI-Tool]]
 - [[OSS Determinism Sweep|OSS-Determinism-Sweep]]
+- [[Faultline vs. Coyote|Faultline-vs-Coyote]]
 - [[Architecture|Architecture]]
 
 ---

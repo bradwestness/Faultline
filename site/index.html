@@ -71,6 +71,7 @@
       </a>
       <nav class="nav">
         <a href="api/">API Docs</a>
+        <a href="#vs-coyote">vs. Coyote</a>
         <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a>
         <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a>
         <a href="https://www.nuget.org/packages/Faultline/">NuGet</a>
@@ -221,6 +222,75 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
 
     <span class="tok-kw">await</span> sim.<span class="tok-fn">DelayAsync</span>(<span class="tok-ty">TimeSpan</span>.<span class="tok-fn">FromMinutes</span>(<span class="tok-num">15</span>));
 });</code></pre>
+      </div>
+    </section>
+
+    <section id="vs-coyote" class="section section-alt">
+      <div class="container">
+        <h2>Faultline vs. Microsoft Coyote</h2>
+        <p class="section-lead">
+          Both tools use post-build IL rewriting to make non-deterministic .NET bugs reproducible, but they target different
+          primary problems: <strong>Faultline</strong> is a <em>deterministic simulation testing</em> (DST) framework for
+          distributed environments, while <a href="https://github.com/microsoft/coyote">Microsoft Coyote</a> is a
+          <em>controlled concurrency testing</em> (CCT) framework for systematic in-process concurrency bug hunting.
+        </p>
+
+        <div class="compare-table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Dimension</th>
+                <th scope="col">Faultline (DST)</th>
+                <th scope="col">Microsoft Coyote (CCT)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Primary focus</th>
+                <td>Distributed systems &amp; environment simulation (clusters, partitions, clock drift, storage crash recovery, timeouts)</td>
+                <td>Systematic in-process concurrency testing (thread/task races, lock deadlocks, actor &amp; state-machine verification)</td>
+              </tr>
+              <tr>
+                <th scope="row">Execution &amp; threading</th>
+                <td>Single-threaded discrete-event <code>async</code>/<code>await</code> loop with opt-in <code>Sim.Yield()</code> preemption injection</td>
+                <td>Controlled OS thread orchestration (serializes real threads one at a time), <code>Task</code> scheduling, plus optional Actor runtime</td>
+              </tr>
+              <tr>
+                <th scope="row">Time &amp; clocks</th>
+                <td>First-class virtual time (<code>SimClock</code> / <code>TimeProvider</code>) with per-host offset &amp; drift; delays advance instantaneously</td>
+                <td>Logical / ignored durations; <code>Task.Delay</code> acts as a nondeterministic scheduling point rather than a multi-host clock</td>
+              </tr>
+              <tr>
+                <th scope="row">Network, HTTP &amp; storage</th>
+                <td>Built-in <code>SimNetwork</code> (TCP, UDP multicast, HTTP/1.1, HTTP/2 / gRPC, Kestrel) &amp; <code>SimFileSystem</code> (<code>fsync</code>, crash loss, torn writes)</td>
+                <td>Bring-your-own abstractions or actor message passing; no built-in virtual TCP/HTTP/Kestrel or filesystem layer</td>
+              </tr>
+              <tr>
+                <th scope="row">Search &amp; fault injection</th>
+                <td>Seeded interleaving, bounded-preemption search, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await cancellation/exception sweeps</td>
+                <td>Research-grade PCT, Q-learning, prioritization &amp; portfolio schedulers, plus formal safety/liveness monitors</td>
+              </tr>
+              <tr>
+                <th scope="row">.NET targets</th>
+                <td>Built for <code>.NET 10</code> &amp; <code>.NET 11</code> (including <strong>Runtime Async</strong>); runs inside standard <code>dotnet test</code></td>
+                <td>Upstream historically targets up to <code>.NET 8</code> (newer TFMs rely on community forks); runs via <code>coyote test</code> / <code>TestingEngine</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="compare-callout card">
+          <h3>When to reach for Faultline instead</h3>
+          <ul class="card-list">
+            <li><strong>Distributed &amp; time-sensitive systems:</strong> Consensus/leader election, caches with TTL &amp; jitter, retry/circuit-breaker pipelines, HTTP/2 &amp; gRPC or Kestrel endpoints, UDP gossip, and WAL crash recovery.</li>
+            <li><strong>Real environment faults:</strong> Per-host clock skew/drift, asymmetric network partitions, packet loss/reordering, generation-pinned <code>Crash()</code>/<code>Restart()</code> with TCP RST, and <code>fsync</code> / disk-full / torn-write storage faults.</li>
+            <li><strong>Zero-dependency unmodified BCL code:</strong> Drop existing <code>HttpClient</code>, <code>Socket</code>, <code>FileStream</code>, <code>TimeProvider</code>, and <code>Task.Delay</code> code straight into multi-host simulations on <code>.NET 10</code> &amp; <code>.NET 11</code> inside standard <code>dotnet test</code>.</li>
+            <li><strong>Built-in DST workflows:</strong> Exhaustive per-await cancellation/exception sweeps (<code>SweepCancellation</code> / <code>SweepException</code>), liveness/quiescence assertions, and delta-debugging fault schedule shrinking (<code>ShrinkFaultSchedule</code>).</li>
+          </ul>
+          <p class="compare-footer">
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Read the full comparison</span><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+          </p>
+        </div>
       </div>
     </section>
   </main>

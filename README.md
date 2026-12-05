@@ -21,6 +21,19 @@ You don't know when a partition, clock skew, or crash will hit in production—y
 - **Fast virtual time** — Multi-minute timeouts, clock drift, and election intervals execute in microseconds.
 - **Multi-host in one process** — Run a full cluster of virtual hosts with independent clocks, network partitions, latency, durable filesystems, and crash/restart semantics.
 
+## Faultline vs. Microsoft Coyote
+
+Both Faultline and [Microsoft Coyote](https://github.com/microsoft/coyote) use post-build IL rewriting to reproduce non-deterministic .NET bugs, but they solve different primary problems: Coyote focuses on **controlled concurrency testing (CCT)** for in-process threads, locks, and actors, whereas Faultline is a **deterministic simulation testing (DST)** framework for full distributed environments.
+
+Reach for **Faultline** when you need:
+
+- **First-class virtual time & clock drift** — Per-host `SimClock` (`Offset` / `DriftPpm`) where `DateTime.UtcNow`, `Stopwatch`, `TimeProvider`, `Task.Delay`, and timers advance instantaneously along a coherent timeline rather than ignoring delay durations.
+- **Built-in virtual network, Kestrel & durable storage** — Transparent interception for `HttpClient` (HTTP/1.1 & HTTP/2 / gRPC), `Socket`, `TcpClient`/`TcpListener`, `UdpClient` multicast, `Faultline.AspNetCore` Kestrel, and `SimFileSystem` (`fsync`, crash loss, disk-full, torn writes) with generation-pinned `host.Crash()` / `Restart()`.
+- **DST-native testing workflows** — Composable `SimChaosProfiles`, delta-debugging fault-schedule shrinking (`ShrinkFaultSchedule`), liveness/quiescence assertions, and exhaustive per-await `SweepCancellation` / `SweepException`.
+- **Modern `.NET 10` & `.NET 11` support** — Full `.NET 11` Runtime Async parity, zero production dependencies, and standard `dotnet test` integration.
+
+See the full side-by-side breakdown in [Faultline vs. Microsoft Coyote](https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote).
+
 ## Packages & Solution Structure
 
 - `src/Faultline` — Core deterministic simulation runtime (`SimWorld`, `SimEngine`, `SimHost`, `SimClock`, `SimRandom`, `SimScheduler`, `SimNetwork`, `SimStream`, `SimUdpSocket`, `SimFileSystem`, `SimTrace`, and interception hooks). Zero third-party dependencies.
