@@ -1,0 +1,6 @@
+# Code metrics thresholds for src/ libraries (enforced via Roslyn CA1502 / CA1505 / CA1506)
+# CA1506 is baselined to 65 (tighter than Roslyn's default 95) to accommodate existing
+# SimHttp2ClientConnection (64), AuditCommand (63), and AssemblyRewriter (62); ratchet toward 50.
+CA1502: 20
+CA1505: 20
+CA1506: 65

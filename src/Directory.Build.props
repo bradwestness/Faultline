@@ -3,5 +3,6 @@
 
   <ItemGroup>
     <PackageReference Include="Ferrous.Analyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,5 @@
+# Legacy production files exceeding the 500-line ceiling.
+# Format: <max_lines> <relative/path>
+# These files may never grow past their recorded cap; ratchet down as they are refactored.
+682 src/Faultline/SimEngine.cs
+603 src/Faultline/Interception/SimSchedulerHooks.cs
