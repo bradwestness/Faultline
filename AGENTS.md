@@ -38,10 +38,27 @@ Guidance for AI agents and contributors working in this repository.
    - Always complete simulated `TaskCompletionSource` instances via `SimEngine.CompleteDeterministically(...)` so BCL combinators (`Task.WhenAll`) and `ConfigureAwait(false)` continuations stay on the single-threaded simulation loop.
 4. **Strict build quality & anti-god-class guardrails:**
    - `TreatWarningsAsErrors`, `Nullable`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `IDE0055`, and Central Package Management (`Directory.Packages.props`) are enforced solution-wide.
-   - Code metrics (`CA1502`, `CA1505`, `CA1506`) are enforced as build errors on `src/**/*.cs`.
-   - Keep **one primary public type per file** and treat **~500 lines** as a soft ceiling—decompose by responsibility into distinct collaborating types rather than splitting a god class across `partial class` files.
+   - Roslyn code metrics (`CA1502`, `CA1505`, `CA1506`) are enforced as build errors on `src/**/*.cs` with thresholds in `src/CodeMetricsConfig.txt`.
+   - Keep **one primary public type per file** and enforce the **500-line ceiling** on production source files via `./scripts/check-file-sizes.sh` (with ratcheted legacy caps in `scripts/file-size-baseline.txt`)—decompose by responsibility into distinct collaborating types rather than splitting a god class across `partial class` files.
 5. **Analyzer release tracking:** When adding or changing Roslyn analyzer rules in `src/Faultline.Analyzers/`, update `AnalyzerReleases.Unshipped.md` (and move entries to `AnalyzerReleases.Shipped.md` on release).
-6. **90% line coverage floor:** CI enforces a minimum **90.0%** line coverage on each of `Faultline`, `Faultline.Rewriter`, `Faultline.Testing`, and `Faultline.Analyzers`. Keep every package at or above 90% when adding features or fixes.
+6. **90% line coverage floor:** CI enforces a minimum **90.0%** line coverage on each of `Faultline`, `Faultline.AspNetCore`, `Faultline.Rewriter`, `Faultline.Testing.Core`, `Faultline.Testing`, `Faultline.Analyzers`, and `Faultline.Tool`. Keep every package at or above 90% when adding features or fixes.
+
+## Convergent Adversarial Review (`review-loop`)
+
+Before committing or pushing any non-trivial new feature, scheduler/determinism change, IL rewriter update, async interception fix, or analyzer rule:
+
+1. **Run the repository's `review-loop` skill** (`.agents/skills/review-loop/SKILL.md` via `run_workflow` using `.agents/skills/review-loop/scripts/review_loop.py`) scoped to the newly added or modified files (typically 2–18 files, `min_severity="high"`, `max_rounds=4`).
+2. **Fix every verified `critical`/`high` finding** and add targeted deterministic regression tests before committing.
+3. **Skip `review-loop` only for trivial changes** (docs-only edits, roadmap/changelog tweaks, single-line typo/copy fixes, or pure dependency bumps).
+
+## Branch & Pull Request Workflow
+
+All changes MUST land on `main` via short-lived, semantically named Pull Requests—never commit or push directly to `main`:
+
+1. **Always create a semantically named branch off up-to-date `main`:** Use conventional semantic prefixes (`feat/<slug>`, `fix/<slug>`, `refactor/<slug>`, `perf/<slug>`, `chore/<slug>`, or `docs/<slug>`).
+2. **Run `review-loop` & all local verification gates on the branch** before opening or updating the PR.
+3. **Open a Pull Request against `main`** (`gh pr create`) with a concise summary and verification notes.
+4. **Wait for all required CI checks** (`build-and-test` and `Test (net11.0, runtime-async=off)`) to pass, then **squash-merge** into `main` (`gh pr merge --squash`). GitHub automatically deletes the merged remote branch. Immediately switch back to `main`, run `git pull --ff-only && git fetch --prune`, and delete the merged local branch (`git branch -D <branch>`).
 
 ## Repository Hygiene — Keep Everything In Sync
 
@@ -59,6 +76,7 @@ After every notable feature, API change, milestone, or bug fix, keep all user-fa
 Before committing or pushing any change, run the full local CI gate:
 
 ```bash
+./scripts/check-file-sizes.sh
 dotnet restore
 dotnet format --verify-no-changes --no-restore
 dotnet build --configuration Release --no-restore
