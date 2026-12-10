@@ -157,6 +157,21 @@ internal static class PreemptionInjector
                 instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.ExitSyncLock));
                 i++;
                 modified = true;
+                if (injectYields)
+                {
+                    instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.Yield));
+                    i++;
+                    injectedYields++;
+                }
+            }
+            else if (injectYields
+                && (protectedInstructions is null || !protectedInstructions.Contains(current))
+                && IsPostReleaseYieldTarget(current))
+            {
+                instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.Yield));
+                i++;
+                injectedYields++;
+                modified = true;
             }
         }
 
@@ -217,7 +232,7 @@ internal static class PreemptionInjector
                 return true;
             }
 
-            if (injectYields && IsYieldCandidate(instr))
+            if (injectYields && (IsYieldCandidate(instr) || IsPostReleaseYieldTarget(instr)))
             {
                 return true;
             }
@@ -412,6 +427,17 @@ internal static class PreemptionInjector
             "System.Threading.ReaderWriterLockSlim" => methodName is "ExitReadLock" or "ExitWriteLock" or "ExitUpgradeableReadLock",
             _ => false,
         };
+    }
+
+    private static bool IsPostReleaseYieldTarget(CilInstruction instruction)
+    {
+        if (!TryGetCalledMethod(instruction, out var declaringType, out var methodName))
+        {
+            return false;
+        }
+
+        return methodName == "Release"
+            && declaringType is "System.Threading.SemaphoreSlim" or "Faultline.Interception.SimTimeHooks";
     }
 
     private static bool TryGetCalledMethod(

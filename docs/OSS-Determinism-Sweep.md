@@ -101,3 +101,14 @@ We ran a combined Ferrous + Faultline sweep against `Azure/azure-cosmos-dotnet-v
 2. **Generic-arity-aware `PreemptionInjector` + `Concurrent*` / `ReaderWriterLockSlim` yields:** Immediately unlocked automatic `ExploreSchedules` detection of both the `TimerWheelCore.Dispose()` deadlock (`s1:p2@0=2,5=2`) and the `AsyncCacheNonBlocking` `GetOrAdd` exception-sharing race (`s1:p2@5=1,7=1`).
 3. **Instance `RandomNumberGenerator` interception:** Covers `netstandard2.0` `GetBytes(byte[])` / `GetNonZeroBytes(byte[])` call sites.
 4. **Type exclusion (`<FaultlineExcludeTypes>` / `--exclude-types`):** Cleanly excludes ambient `Thread.Sleep` background monitors (`SystemUsageMonitor`) when rewriting third-party SDK assemblies.
+
+## Live End-to-End DST Case Study: Confluent Kafka .NET SDK (`confluent-kafka-dotnet`)
+
+We ran a combined Ferrous + Faultline sweep against `confluentinc/confluent-kafka-dotnet` (`master` @ `ab48ed1`, `409` C# source files across all `13` production projects) rewriting `Confluent.SchemaRegistry`, `Confluent.SchemaRegistry.Serdes.{Json,Protobuf,Avro}`, `Confluent.SchemaRegistry.Encryption`, and `Confluent.SchemaRegistry.Rules` with `--preempt` and `--rewrite-seeded-random` (and zero manual `HttpClient` wrappers, exercising `SimDeterministicHttpMessageHandler` end to end):
+
+- **Static audit (`dotnet fl audit`):** `409` files scanned — `894 FL0004` (`librdkafka` P/Invokes in `Confluent.Kafka`), `311 FL0007` (`ConfigureAwait(false)`), `7 FL0005`, `0 FL0001`/`FL0002`/`FL0003`/`FL0006`.
+- **Adversarial DST suite (`< 0.6s` total):** Surfaced 6 confirmed runtime bugs across serdes, OAuth/IMDS bearer providers, `RestService`, `CachedSchemaRegistryClient`, `ConcurrentDictionaryExtensions`, and `CachedDekRegistryClient` — including sub-microsecond volatile publication races (`Schedule=s1:p2@6=1,12=1`, `24 ms`) and cache eviction/dispose races via `SimRunner.ExploreSchedules`.
+
+### Faultline Improvements Driven by This Sweep
+
+1. **Post-unlock `Sim.Yield()` injection (`PreemptionInjector`):** Injects cooperative yields immediately after `ExitSyncLock()` and `SemaphoreSlim.Release` / `SimTimeHooks.Release` so `ExploreSchedules` catches use-after-unlock races such as `JsonSerializer<T>`/`ProtobufSerializer<T>` reading shared mutable `schemaId` outside `serdeMutex`.

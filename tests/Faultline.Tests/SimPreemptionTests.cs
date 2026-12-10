@@ -1,4 +1,5 @@
 using Faultline.Rewriter;
+using Faultline.Testing;
 using Faultline.TestSubject;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -453,9 +454,9 @@ public sealed class SimPreemptionTests
                 typeof(SimWorld).Assembly.Location,
                 new RewriteOptions { InjectPreemptionPoints = true });
 
-            // InitLock: Volatile.Read (outside) + Lock.EnterScope = 2 yields (Interlocked + Volatile.Write inside lock skipped).
-            // InitMonitor: Volatile.Read (outside) + Monitor.Enter = 2 yields (Interlocked + Volatile.Write inside lock skipped).
-            Assert.Equal(4, result.InjectedPreemptionCount);
+            // InitLock: Volatile.Read (outside) + Lock.EnterScope + post-Lock.Scope.Dispose = 3 yields (Interlocked + Volatile.Write inside lock skipped).
+            // InitMonitor: Volatile.Read (outside) + Monitor.Enter + post-Monitor.Exit = 3 yields (Interlocked + Volatile.Write inside lock skipped).
+            Assert.Equal(6, result.InjectedPreemptionCount);
         }
         finally
         {
@@ -507,19 +508,18 @@ public sealed class SimPreemptionTests
             var resNone = rewriter.RewriteFile(dllNone, faultlinePath);
             Assert.Equal(0, resNone.InjectedPreemptionCount);
 
-            // 2. Whole-assembly opt-in: both CounterA (4 calls) and CounterB (1 call) = 5 preemption points.
+            // 2. Whole-assembly opt-in: both CounterA (5 calls incl. post-Monitor.Exit) and CounterB (1 call) = 6 preemption points.
             var dllAll = CompileToTempDll(source, Path.Combine(tempDir, "all.dll"));
             var resAll = rewriter.RewriteFile(dllAll, faultlinePath, new RewriteOptions { InjectPreemptionPoints = true });
-            Assert.Equal(5, resAll.InjectedPreemptionCount);
+            Assert.Equal(6, resAll.InjectedPreemptionCount);
 
-            // 3. Wildcard filter (Sample.LockFree.*): only CounterA (4 calls).
+            // 3. Wildcard filter (Sample.LockFree.*): only CounterA (5 calls).
             var dllWildcard = CompileToTempDll(source, Path.Combine(tempDir, "wildcard.dll"));
             var resWildcard = rewriter.RewriteFile(dllWildcard, faultlinePath, new RewriteOptions
             {
                 PreemptionTypes = ["Sample.LockFree.*"],
             });
-            Assert.Equal(4, resWildcard.InjectedPreemptionCount);
-
+            Assert.Equal(5, resWildcard.InjectedPreemptionCount);
             // 4. Simple type name filter (CounterB): only CounterB (1 call).
             var dllSimple = CompileToTempDll(source, Path.Combine(tempDir, "simple.dll"));
             var resSimple = rewriter.RewriteFile(dllSimple, faultlinePath, new RewriteOptions
@@ -608,9 +608,108 @@ public sealed class SimPreemptionTests
                 PreemptionTypes = ["GenericCache"],
             });
 
-            // Expect yields before TryGetValue, Enqueue, GetOrAdd, and EnterReadLock
+            // Expect yields before TryGetValue, Enqueue, GetOrAdd, EnterReadLock, and after ExitReadLock
             // (the TryGetValue inside _rwLock try/finally is lock-protected and must NOT get a yield).
-            Assert.Equal(4, result.InjectedPreemptionCount);
+            Assert.Equal(5, result.InjectedPreemptionCount);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PreemptionInjector_InjectsPostUnlockYields_ForLockExitAndSemaphoreRelease()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            public sealed class UnlockTarget
+            {
+                private readonly object _gate = new();
+                private readonly SemaphoreSlim _sem = new(1, 1);
+                private int _shared;
+
+                public int WriteThenReadOutsideLock(int value)
+                {
+                    lock (_gate)
+                    {
+                        _shared = value;
+                    }
+
+                    return _shared;
+                }
+
+                public async Task<int> WriteThenReadOutsideSemaphoreAsync(int value)
+                {
+                    await _sem.WaitAsync();
+                    try
+                    {
+                        _shared = value;
+                    }
+                    finally
+                    {
+                        _sem.Release();
+                    }
+
+                    return _shared;
+                }
+            }
+            """;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-unlock-preempt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "UnlockPreemptLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var dllPath = Path.Combine(tempDir, "UnlockPreemptLib.dll");
+            Assert.True(compilation.Emit(dllPath).Success);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+            var result = rewriter.RewriteFile(dllPath, faultlinePath, new RewriteOptions
+            {
+                PreemptionTypes = ["UnlockTarget"],
+            });
+
+            // Expect yields at Monitor.Enter, after Monitor.Exit, and after SemaphoreSlim.Release (rewritten to SimTimeHooks.Release).
+            Assert.Equal(3, result.InjectedPreemptionCount);
+
+            var asm = System.Reflection.Assembly.Load(File.ReadAllBytes(dllPath));
+            var targetType = asm.GetType("UnlockTarget")!;
+            var method = targetType.GetMethod("WriteThenReadOutsideSemaphoreAsync")!;
+
+            var failure = Assert.Throws<SimScheduleFailureException>(() =>
+                SimRunner.ExploreSchedules(
+                    async sim =>
+                    {
+                        var instance = Activator.CreateInstance(targetType)!;
+                        var t1 = sim.AddHost("a").RunTaskAsync(() => (Task<int>)method.Invoke(instance, [101])!);
+                        var t2 = sim.AddHost("b").RunTaskAsync(() => (Task<int>)method.Invoke(instance, [202])!);
+                        var results = await Task.WhenAll(t1, t2);
+                        Assert.Equal(101, results[0]);
+                        Assert.Equal(202, results[1]);
+                    },
+                    new SimScheduleExplorationOptions
+                    {
+                        Seed = 1,
+                        MaxPreemptions = 2,
+                        MaxSchedules = 50,
+                    }));
+
+            Assert.IsType<Xunit.Sdk.EqualException>(failure.InnerException);
         }
         finally
         {
