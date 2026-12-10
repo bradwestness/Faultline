@@ -168,6 +168,9 @@ public sealed class BclParityTests
             disposedCts.Dispose();
             results.Add(CaptureSyncOutcome(() => cancelAfter(disposedCts, TimeSpan.FromSeconds(1))));
             results.Add(await CaptureOutcomeAsync(() => cancelAsync(disposedCts)));
+            using var overflowCts = new CancellationTokenSource();
+            results.Add(CaptureSyncOutcome(() => cancelAfter(overflowCts, TimeSpan.FromDays(50))));
+            results.Add(CaptureSyncOutcome(() => cancelAfter(overflowCts, TimeSpan.FromMilliseconds(4_294_967_294))));
 
             return string.Join("|", results);
         }

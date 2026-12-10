@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-10
+
+### Fixed
+- **BCL Timeout Upper-Bound Parity (`SimTimeHooks.CancelAfter` & `CreateCancellationTokenSource`):** Enforced .NET's `MaxSupportedTimeout` (`4,294,967,294` ms / `0xfffffffe`) on `CancellationTokenSource` delays inside simulations so out-of-range delays (such as `DateTimeOffset.MaxValue - UtcNow`) throw `ArgumentOutOfRangeException` identically to the real BCL (discovered during the `Azure.Messaging.ServiceBus` sweep).
+
 ## [1.7.0] - 2026-12-10
 
 ### Added
@@ -145,7 +150,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/bradwestness/Faultline/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/bradwestness/Faultline/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/bradwestness/Faultline/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/bradwestness/Faultline/compare/v1.6.0...v1.6.1

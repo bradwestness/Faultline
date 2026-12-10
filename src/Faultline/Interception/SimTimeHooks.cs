@@ -140,10 +140,7 @@ public static class SimTimeHooks
             return new CancellationTokenSource(delay);
         }
 
-        if (delay != Timeout.InfiniteTimeSpan)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
-        }
+        ValidateCtsDelay(delay, nameof(delay));
 
         var cts = new CancellationTokenSource();
         if (delay != Timeout.InfiniteTimeSpan)
@@ -219,12 +216,11 @@ public static class SimTimeHooks
                 existing.Handle = null;
             }
 
+            ValidateCtsDelay(delay, nameof(delay));
             if (delay == Timeout.InfiniteTimeSpan)
             {
                 return;
             }
-
-            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
             if (cts.IsCancellationRequested)
             {
                 return;
@@ -252,6 +248,24 @@ public static class SimTimeHooks
         }
 
         cts.CancelAfter(delay);
+    }
+
+    private const double MaxSupportedCtsTimeoutMilliseconds = 4_294_967_294d; // 0xfffffffe (uint.MaxValue - 1)
+
+    private static void ValidateCtsDelay(TimeSpan delay, string paramName)
+    {
+        if (delay == Timeout.InfiniteTimeSpan)
+        {
+            return;
+        }
+
+        if (delay < TimeSpan.Zero || delay.TotalMilliseconds > MaxSupportedCtsTimeoutMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                delay,
+                "CancellationTokenSource timeout must be Timeout.InfiniteTimeSpan or between 0 and 4294967294 milliseconds.");
+        }
     }
 
     public static Task CancelAsync(CancellationTokenSource cts)
