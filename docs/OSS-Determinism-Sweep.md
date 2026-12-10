@@ -1,12 +1,12 @@
 # OSS Determinism Sweep
 
-To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 9 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, and **Azure Service Bus .NET SDK**.
+To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 10 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, **Azure Service Bus .NET SDK**, and **Npgsql**.
 
 > **Want to run this process on your own library?** See the step-by-step [[Maintainer DST Guide|Maintainer-DST-Guide]].
 
 ## Static Audit (`dotnet fl audit`)
 
-Zero-config source scans across **4,992 C# files** (0 crashes, ~270 files/sec):
+Zero-config source scans across **5,291 C# files** (0 crashes, ~270 files/sec):
 
 | Repository | Scope | Files | Warnings (`FL0001`–`FL0004`, `FL0006`) | Info (`FL0005`, `FL0007`) | Total |
 |---|---|---:|---:|---:|---:|
@@ -19,7 +19,8 @@ Zero-config source scans across **4,992 C# files** (0 crashes, ~270 files/sec):
 | **Azure Cosmos DB SDK** (`Azure/azure-cosmos-dotnet-v3`) | `Microsoft.Azure.Cosmos` + `Direct` | 1,830 | 29 | 105 | **134** |
 | **Confluent Kafka SDK** (`confluentinc/confluent-kafka-dotnet`) | All 13 `src/` projects | 409 | 894 | 318 | **1,212** |
 | **Azure Service Bus SDK** (`Azure/azure-sdk-for-net`) | `Azure.Messaging.ServiceBus/src/` | 154 | 0 | 345 | **345** |
-| **Total** | | **4,992** | **1,011** | **864** | **1,875** |
+| **Npgsql** (`npgsql/npgsql`) | `src/Npgsql/` | 299 | 1 | 666 | **667** |
+| **Total** | | **5,291** | **1,012** | **1,530** | **2,542** |
 
 - **High signal on hard escapes:** Warnings flag genuine OS/native boundaries (e.g., `librdkafka` P/Invokes in `Confluent.Kafka`, OS file-locking P/Invokes in `LiteDB`, `Thread.Sleep` in `Cosmos` `SystemUsageMonitor`).
 - **Zero build breaks on `Info` rules:** `FL0005` (`unsafe`) and `FL0007` (`ConfigureAwait(false)`, auto-virtualized in rewritten assemblies) default to `Info`.
@@ -95,3 +96,18 @@ Rewrote unmodified `Azure.Messaging.ServiceBus.dll` + `Azure.Core.dll` (`main` @
 | `ServiceBusAdministrationClient.CreateQueueAsync` (`ForwardTo`) cancellation | `Replay` (`Seed=1`, `22 ms`) | `HttpRequestAndResponse.GetTokenAsync` hardcodes `CancellationToken.None` instead of forwarding the caller's token. ([Issue #65576](https://github.com/Azure/azure-sdk-for-net/issues/65576) · [PR #65577](https://github.com/Azure/azure-sdk-for-net/pull/65577)) |
 
 **Faultline improvements driven (`v1.7.1`):** Enforced .NET BCL `MaxSupportedTimeout` (`0xfffffffe` ms) in `SimTimeHooks.CancelAfter` and `SimTimeHooks.CreateCancellationTokenSource` so overflowing `TimeSpan` delays throw `ArgumentOutOfRangeException` identically to the real BCL.
+
+---
+
+## Live DST Case Study 5: Npgsql (`npgsql/npgsql`)
+
+Rewrote unmodified `Npgsql.dll` (`main` @ `dee1c6f`, `763` intercepted BCL call sites including `Socket`, `Socket` options, `NetworkStream`, and `Dns`) with `--preempt` and `--rewrite-seeded-random` against an in-memory PostgreSQL v3 wire-protocol server over `SimNetwork`. All 5 net-new upstream bugs detonated with zero Faultline deadlocks:
+
+| Scenario | Mode / Seed | Finding & Upstream Tracking |
+|---|---|---|
+| `NpgsqlDataSource.RefreshPassword` vs `Dispose()`/`DisposeAsync()` | `ExploreSchedules` (`s1:p0`, `24 ms`) | `DisposeBase`/`DisposeAsyncBase` cancels and immediately disposes `_timerPasswordProviderCancellationTokenSource`, causing `ObjectDisposedException` on `.Token` and spurious error logs / unobserved task faults on clean disposal. ([Issue #6804](https://github.com/npgsql/npgsql/issues/6804) · [PR #6805](https://github.com/npgsql/npgsql/pull/6805)) |
+| `ResettableCancellationTokenSource` `Start`/`Reset`/`ResetCts` vs `Dispose()` | `ExploreSchedules` (`s1:p1@5=1`, `4 ms`) | `Start()` registers the cancel callback and reads `_cts.Token` outside `lock (lockObject)`, and the callback invokes `_cts.Cancel()` directly without lock/`isDisposed` checks (`ObjectDisposedException`); `Reset()` and `ResetCts()` also access `_cts` unlocked. ([Issue #6806](https://github.com/npgsql/npgsql/issues/6806) · [PR #6807](https://github.com/npgsql/npgsql/pull/6807)) |
+| `NpgsqlConnector.Wait`/`WaitAsync` + `KeepAlive` expired finite timeout & unexpected keepalive frame | `Replay` (`Seed=1`, `1–5 ms`) | Clamping expired finite `timeout <= 0` to `0` sets `Socket.ReceiveTimeout = 0` (infinite hang in sync `Wait(timeout)`); unexpected keepalive messages throw without calling `Break(...)` (leaving the connector `Open`/poisoned) and report `RowDescription` instead of `ReadyForQuery`. ([Issue #6808](https://github.com/npgsql/npgsql/issues/6808) · [PR #6809](https://github.com/npgsql/npgsql/pull/6809)) |
+| `NpgsqlReadBuffer` `CancellationTimeout = 0` ("Zero for infinity") | Loopback / DST (`2 s`) | All three read paths guard `if (cancellationTimeout > 0)` and omit `Timeout = InfiniteTimeSpan` when `cancellationTimeout == 0`, re-arming `CommandTimeout` and breaking the connection prematurely. ([Issue #6810](https://github.com/npgsql/npgsql/issues/6810) · [PR #6811](https://github.com/npgsql/npgsql/pull/6811)) |
+
+**Faultline improvements driven (`v1.8.0`):** Added transparent `new NetworkStream(Socket, ...)` (4 constructors → `SimNetworkStream`), `Socket` property/option hooks (`AddressFamily`, `Connected`, `NoDelay`, `Blocking`, `ReceiveTimeout`, `SendTimeout`, `ReceiveBufferSize`, `SendBufferSize`, `SetSocketOption`, `GetSocketOption`), `Socket.Connect(EndPoint)`, `Socket.Select`, and sync `Dns.GetHostAddresses` (+ `"localhost"` resolution) in `SimSocketOptionHooks`, `SimSocketHooks`, and `SimNetworkHooks`, plus the [[Maintainer DST Guide|Maintainer-DST-Guide]].
