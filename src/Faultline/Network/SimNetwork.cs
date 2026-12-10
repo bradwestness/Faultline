@@ -353,6 +353,21 @@ public sealed class SimNetwork
         await _engine.DelayAsync(connectLatency, fromHost, SimEventKind.Io, cancellationToken);
         EnsureHostActive(fromHost);
 
+        return OpenVirtualStreamPair(fromHost, resolvedHostName, port);
+    }
+
+    internal SimStream ConnectImmediate(SimHost fromHost, string targetHostName, int port)
+    {
+        ArgumentNullException.ThrowIfNull(fromHost);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetHostName);
+        EnsureHostActive(fromHost);
+
+        var resolvedHostName = ResolveTargetHostName(fromHost, targetHostName);
+        return OpenVirtualStreamPair(fromHost, resolvedHostName, port);
+    }
+
+    private SimStream OpenVirtualStreamPair(SimHost fromHost, string resolvedHostName, int port)
+    {
         if (IsBlocked(fromHost.Name, resolvedHostName) || IsBlocked(resolvedHostName, fromHost.Name))
         {
             throw new SocketException((int)SocketError.HostUnreachable);

@@ -1,8 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using Faultline.Network;
-
 namespace Faultline.Interception;
 
 /// <summary>
@@ -12,20 +12,41 @@ namespace Faultline.Interception;
 /// </summary>
 public static class SimSocketHooks
 {
-    private sealed class SimSocketState(SimWorld world, SimHost? originHost, SimStream? stream = null)
+    internal sealed class SimSocketState(
+        SimWorld world,
+        SimHost? originHost,
+        AddressFamily addressFamily,
+        SimStream? stream = null)
     {
         public SimWorld World { get; } = world;
 
         public SimHost? OriginHost { get; } = originHost;
+
+        public AddressFamily AddressFamily { get; } = addressFamily;
 
         public int BoundPort { get; set; }
 
         public SimListener? Listener { get; set; }
 
         public SimStream? Stream { get; set; } = stream;
+
+        public bool NoDelay { get; set; }
+
+        public bool Blocking { get; set; } = true;
+
+        public int ReceiveTimeout { get; set; }
+
+        public int SendTimeout { get; set; }
+
+        public int ReceiveBufferSize { get; set; } = 65536;
+
+        public int SendBufferSize { get; set; } = 65536;
     }
 
     private static readonly ConditionalWeakTable<Socket, SimSocketState> Sockets = [];
+
+    internal static bool TryGetState(Socket socket, [NotNullWhen(true)] out SimSocketState? state)
+        => Sockets.TryGetValue(socket, out state);
 
     public static Socket CreateSocket(AddressFamily addressFamily, SocketType socketType, ProtocolType protocolType)
     {
@@ -34,7 +55,7 @@ public static class SimSocketHooks
             return new Socket(addressFamily, socketType, protocolType);
         }
 
-        return CreateVirtualSocket(world, SimContext.CurrentHost, stream: null);
+        return CreateVirtualSocket(world, SimContext.CurrentHost, addressFamily, stream: null);
     }
 
     public static Socket CreateSocket(SocketType socketType, ProtocolType protocolType)
@@ -44,7 +65,7 @@ public static class SimSocketHooks
             return new Socket(socketType, protocolType);
         }
 
-        return CreateVirtualSocket(world, SimContext.CurrentHost, stream: null);
+        return CreateVirtualSocket(world, SimContext.CurrentHost, AddressFamily.InterNetwork, stream: null);
     }
 
     public static void Bind(Socket socket, EndPoint localEP)
@@ -97,7 +118,24 @@ public static class SimSocketHooks
             ?? throw new InvalidOperationException("Socket is not listening. Call Bind() and Listen() first.");
 
         var stream = await listener.AcceptAsync(cancellationToken);
-        return CreateVirtualSocket(state.World, state.OriginHost, stream);
+        return CreateVirtualSocket(state.World, state.OriginHost, state.AddressFamily, stream);
+    }
+
+    public static void Connect(Socket socket, EndPoint remoteEP)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        ArgumentNullException.ThrowIfNull(remoteEP);
+        if (!Sockets.TryGetValue(socket, out var state))
+        {
+            socket.Connect(remoteEP);
+            return;
+        }
+
+        var (host, port) = ExtractHostAndPort(remoteEP);
+        var caller = SimContext.CurrentHost ?? state.OriginHost
+            ?? throw new InvalidOperationException("Cannot connect a simulated Socket outside a SimHost.");
+
+        state.Stream = state.World.Network.ConnectImmediate(caller, host, port);
     }
 
     public static Task ConnectAsync(Socket socket, EndPoint remoteEP)
@@ -112,12 +150,7 @@ public static class SimSocketHooks
             return socket.ConnectAsync(remoteEP, cancellationToken);
         }
 
-        var (host, port) = remoteEP switch
-        {
-            IPEndPoint ip => (ip.Address.ToString(), ip.Port),
-            DnsEndPoint dns => (dns.Host, dns.Port),
-            _ => throw new NotSupportedException($"Unsupported EndPoint type '{remoteEP.GetType().Name}'."),
-        };
+        var (host, port) = ExtractHostAndPort(remoteEP);
 
         return ConnectVirtualAsync(state, host, port, cancellationToken);
     }
@@ -226,13 +259,25 @@ public static class SimSocketHooks
         socket.Dispose();
     }
 
-    private static Socket CreateVirtualSocket(SimWorld world, SimHost? originHost, SimStream? stream)
+    private static (string Host, int Port) ExtractHostAndPort(EndPoint remoteEP)
+        => remoteEP switch
+        {
+            IPEndPoint ip => (ip.Address.ToString(), ip.Port),
+            DnsEndPoint dns => (dns.Host, dns.Port),
+            _ => throw new NotSupportedException($"Unsupported EndPoint type '{remoteEP.GetType().Name}'."),
+        };
+
+    private static Socket CreateVirtualSocket(
+        SimWorld world,
+        SimHost? originHost,
+        AddressFamily addressFamily,
+        SimStream? stream)
     {
         var socket = (Socket)RuntimeHelpers.GetUninitializedObject(typeof(Socket));
 #pragma warning disable CA1816 // Uninitialized virtual Socket owns no OS handle; suppress BCL finalizer
         GC.SuppressFinalize(socket);
 #pragma warning restore CA1816
-        Sockets.Add(socket, new SimSocketState(world, originHost, stream));
+        Sockets.Add(socket, new SimSocketState(world, originHost, addressFamily, stream));
         return socket;
     }
 

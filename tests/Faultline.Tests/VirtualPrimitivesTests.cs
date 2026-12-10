@@ -161,6 +161,7 @@ public sealed class VirtualPrimitivesTests
             SimTimerHooks.Dispose(t1);
             Assert.False(SimTimerHooks.Change(t1, 10, -1));
             await SimTimerHooks.DisposeAsync(t4);
+            Assert.False(SimTimerHooks.Change(t4, 10, -1));
         });
 
         Assert.Equal(4, hits);
@@ -169,6 +170,7 @@ public sealed class VirtualPrimitivesTests
         using var outside = SimTimerHooks.CreateTimer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
         Assert.True(SimTimerHooks.Change(outside, Timeout.Infinite, Timeout.Infinite));
         await SimTimerHooks.DisposeAsync(outside);
+        Assert.False(SimTimerHooks.Change(outside, 10, -1));
     }
 
     [Fact]
@@ -394,5 +396,143 @@ public sealed class VirtualPrimitivesTests
         SimSocketHooks.Close(outside1);
         SimSocketHooks.Dispose(outside2);
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task SimSocketOptionHooks_AndSyncDns_CoverSimulatedAndPassThrough()
+    {
+        var world = new SimWorld(seed: 3009);
+        world.Run(async sim =>
+        {
+            var server = sim.AddHost("opt-srv", async _ =>
+            {
+                using var listener = SimSocketHooks.CreateSocket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                SimSocketHooks.Bind(listener, new IPEndPoint(IPAddress.Any, 9400));
+                SimSocketHooks.Listen(listener);
+
+                for (var i = 0; i < 2; i++)
+                {
+                    using var accepted = await SimSocketHooks.AcceptAsync(listener);
+                    using var stream = SimSocketOptionHooks.CreateNetworkStream(accepted, ownsSocket: true);
+                    var buf = new byte[16];
+                    var n = await stream.ReadAsync(buf);
+                    await stream.WriteAsync(buf.AsMemory(0, n));
+                    await stream.FlushAsync();
+                }
+
+                SimSocketHooks.Dispose(listener);
+            });
+
+            sim.AddHost("opt-cli", async host =>
+            {
+                await host.DelayAsync(TimeSpan.FromMilliseconds(5));
+
+                // Sync DNS resolution inside simulation
+                Assert.Equal([server.Address], SimNetworkHooks.GetHostAddresses("opt-srv"));
+                Assert.Equal([server.Address], SimNetworkHooks.GetHostAddresses("opt-srv", AddressFamily.InterNetwork));
+                Assert.Empty(SimNetworkHooks.GetHostAddresses("opt-srv", AddressFamily.InterNetworkV6));
+                Assert.Equal([host.Address], SimNetworkHooks.GetHostAddresses("localhost"));
+                Assert.Equal([IPAddress.Loopback], SimNetworkHooks.GetHostAddresses("127.0.0.1", AddressFamily.Unspecified));
+                Assert.Throws<SocketException>(() => SimNetworkHooks.GetHostAddresses("no-such-host"));
+
+                // Virtual socket metadata, options, Select, NetworkStream overloads
+                using var sock = SimSocketHooks.CreateSocket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                Assert.Equal(AddressFamily.InterNetwork, SimSocketOptionHooks.GetAddressFamily(sock));
+                Assert.False(SimSocketOptionHooks.GetConnected(sock));
+                Assert.Throws<IOException>(() => SimSocketOptionHooks.CreateNetworkStream(sock));
+                Assert.Equal((int)SocketError.NotConnected, SimSocketOptionHooks.GetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.Error));
+
+                SimSocketOptionHooks.SetNoDelay(sock, true);
+                Assert.True(SimSocketOptionHooks.GetNoDelay(sock));
+                Assert.Equal(1, SimSocketOptionHooks.GetSocketOption(sock, SocketOptionLevel.Tcp, SocketOptionName.NoDelay));
+                Assert.Equal(0, SimSocketOptionHooks.GetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.KeepAlive));
+                SimSocketOptionHooks.SetBlocking(sock, false);
+                Assert.False(SimSocketOptionHooks.GetBlocking(sock));
+                SimSocketOptionHooks.SetReceiveTimeout(sock, 1234);
+                Assert.Equal(1234, SimSocketOptionHooks.GetReceiveTimeout(sock));
+                SimSocketOptionHooks.SetSendTimeout(sock, 5678);
+                Assert.Equal(5678, SimSocketOptionHooks.GetSendTimeout(sock));
+                SimSocketOptionHooks.SetReceiveBufferSize(sock, 32768);
+                Assert.Equal(32768, SimSocketOptionHooks.GetReceiveBufferSize(sock));
+                SimSocketOptionHooks.SetSendBufferSize(sock, 16384);
+                Assert.Equal(16384, SimSocketOptionHooks.GetSendBufferSize(sock));
+                SimSocketOptionHooks.SetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                SimSocketOptionHooks.SetSocketOption(sock, SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 10);
+                SimSocketOptionHooks.SetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.Linger, new LingerOption(false, 0));
+                SimSocketOptionHooks.SetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, new byte[4]);
+
+                // Async connect + NetworkStream(Socket, bool)
+                await SimSocketHooks.ConnectAsync(sock, new IPEndPoint(server.Address, 9400), CancellationToken.None);
+                Assert.True(SimSocketOptionHooks.GetConnected(sock));
+                Assert.Equal(0, SimSocketOptionHooks.GetSocketOption(sock, SocketOptionLevel.Socket, SocketOptionName.Error));
+
+                var readList = new System.Collections.ArrayList { sock };
+                var writeList = new System.Collections.ArrayList { sock };
+                var errorList = new System.Collections.ArrayList { sock };
+                SimSocketOptionHooks.Select(readList, writeList, errorList, 1000);
+                Assert.Empty(readList);
+                Assert.Single(writeList);
+                Assert.Empty(errorList);
+
+                using (var ns = SimSocketOptionHooks.CreateNetworkStream(sock, FileAccess.ReadWrite))
+                {
+                    await ns.WriteAsync("hello"u8.ToArray());
+                    await ns.FlushAsync();
+                    var reply = new byte[16];
+                    var n = await ns.ReadAsync(reply);
+                    Assert.Equal("hello", Encoding.UTF8.GetString(reply, 0, n));
+                }
+
+                // Sync Socket.Connect + NetworkStream(Socket)
+                using var syncSock = SimSocketHooks.CreateSocket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                SimSocketHooks.Connect(syncSock, new IPEndPoint(server.Address, 9400));
+                Assert.True(SimSocketOptionHooks.GetConnected(syncSock));
+                using var syncNs = SimSocketOptionHooks.CreateNetworkStream(syncSock);
+                await syncNs.WriteAsync("sync"u8.ToArray());
+                await syncNs.FlushAsync();
+                var syncReply = new byte[16];
+                var sn = await syncNs.ReadAsync(syncReply);
+                Assert.Equal("sync", Encoding.UTF8.GetString(syncReply, 0, sn));
+            });
+
+            await sim.DelayAsync(TimeSpan.FromSeconds(2));
+        });
+
+        // Outside-simulation pass-through coverage
+        Assert.NotEmpty(SimNetworkHooks.GetHostAddresses("127.0.0.1"));
+        Assert.NotEmpty(SimNetworkHooks.GetHostAddresses("127.0.0.1", AddressFamily.InterNetwork));
+
+        using var realListener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        realListener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        realListener.Listen(1);
+        var ep = (IPEndPoint)realListener.LocalEndPoint!;
+        using var realClient = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        Assert.Equal(AddressFamily.InterNetwork, SimSocketOptionHooks.GetAddressFamily(realClient));
+        SimSocketOptionHooks.SetNoDelay(realClient, true);
+        Assert.True(SimSocketOptionHooks.GetNoDelay(realClient));
+        SimSocketOptionHooks.SetBlocking(realClient, true);
+        Assert.True(SimSocketOptionHooks.GetBlocking(realClient));
+        SimSocketOptionHooks.SetReceiveTimeout(realClient, 500);
+        Assert.Equal(500, SimSocketOptionHooks.GetReceiveTimeout(realClient));
+        SimSocketOptionHooks.SetSendTimeout(realClient, 500);
+        Assert.Equal(500, SimSocketOptionHooks.GetSendTimeout(realClient));
+        SimSocketOptionHooks.SetReceiveBufferSize(realClient, 16384);
+        Assert.True(SimSocketOptionHooks.GetReceiveBufferSize(realClient) > 0);
+        SimSocketOptionHooks.SetSendBufferSize(realClient, 16384);
+        Assert.True(SimSocketOptionHooks.GetSendBufferSize(realClient) > 0);
+        SimSocketOptionHooks.SetSocketOption(realClient, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        SimSocketOptionHooks.SetSocketOption(realClient, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, 1);
+        SimSocketOptionHooks.SetSocketOption(realClient, SocketOptionLevel.Socket, SocketOptionName.Linger, new LingerOption(false, 0));
+        SimSocketOptionHooks.SetSocketOption(realClient, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, BitConverter.GetBytes(1));
+        Assert.NotNull(SimSocketOptionHooks.GetSocketOption(realClient, SocketOptionLevel.Socket, SocketOptionName.Error));
+
+        SimSocketHooks.Connect(realClient, ep);
+        using var acceptedReal = await realListener.AcceptAsync();
+        Assert.True(SimSocketOptionHooks.GetConnected(realClient));
+        var realWrite = new System.Collections.ArrayList { realClient };
+        SimSocketOptionHooks.Select(null, realWrite, null, 10_000);
+        Assert.Single(realWrite);
+        using var realStream = SimSocketOptionHooks.CreateNetworkStream(realClient, FileAccess.ReadWrite, ownsSocket: false);
+        Assert.True(realStream.CanWrite);
     }
 }

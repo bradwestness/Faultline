@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-10
+
+### Added
+- **Transparent `Socket` + `NetworkStream` & Sync DNS Interception (`SimSocketOptionHooks`, `SimSocketHooks`, `SimNetworkHooks`):** Intercepts `new NetworkStream(Socket, ...)` (all 4 constructors → `SimNetworkStream`), `Socket` properties & options (`AddressFamily`, `Connected`, `NoDelay`, `Blocking`, `ReceiveTimeout`, `SendTimeout`, `ReceiveBufferSize`, `SendBufferSize`, `SetSocketOption`, `GetSocketOption`), `Socket.Connect(EndPoint)`, `Socket.Select`, and synchronous `Dns.GetHostAddresses` (plus `"localhost"` resolution). Unlocks zero-modification deterministic simulation of raw-socket .NET drivers (such as `Npgsql`) over `SimNetwork` (discovered during the Npgsql sweep).
+- **Documentation — Maintainer DST Guide:** Added [`docs/Maintainer-DST-Guide.md`](docs/Maintainer-DST-Guide.md), a 5-stage zero-touch DST playbook for open-source .NET authors and maintainers, wired into the Wiki sidebar, home page, and OSS sweep index.
+
 ## [1.7.1] - 2026-12-10
 
 ### Fixed
@@ -150,7 +156,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/bradwestness/Faultline/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/bradwestness/Faultline/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/bradwestness/Faultline/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/bradwestness/Faultline/compare/v1.6.1...v1.6.2
