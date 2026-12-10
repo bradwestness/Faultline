@@ -1,10 +1,10 @@
 # OSS Determinism Sweep
 
-To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 8 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, and **Confluent Kafka .NET SDK**.
+To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 9 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, and **Azure Service Bus .NET SDK**.
 
 ## Static Audit (`dotnet fl audit`)
 
-Zero-config source scans across **4,838 C# files** (0 crashes, ~270 files/sec):
+Zero-config source scans across **4,992 C# files** (0 crashes, ~270 files/sec):
 
 | Repository | Scope | Files | Warnings (`FL0001`–`FL0004`, `FL0006`) | Info (`FL0005`, `FL0007`) | Total |
 |---|---|---:|---:|---:|---:|
@@ -16,7 +16,8 @@ Zero-config source scans across **4,838 C# files** (0 crashes, ~270 files/sec):
 | **Celly.Json** (`bradwestness/Celly.Json`) | `src/` | 57 | 0 | 0 | **0** |
 | **Azure Cosmos DB SDK** (`Azure/azure-cosmos-dotnet-v3`) | `Microsoft.Azure.Cosmos` + `Direct` | 1,830 | 29 | 105 | **134** |
 | **Confluent Kafka SDK** (`confluentinc/confluent-kafka-dotnet`) | All 13 `src/` projects | 409 | 894 | 318 | **1,212** |
-| **Total** | | **4,838** | **1,011** | **519** | **1,530** |
+| **Azure Service Bus SDK** (`Azure/azure-sdk-for-net`) | `Azure.Messaging.ServiceBus/src/` | 154 | 0 | 345 | **345** |
+| **Total** | | **4,992** | **1,011** | **864** | **1,875** |
 
 - **High signal on hard escapes:** Warnings flag genuine OS/native boundaries (e.g., `librdkafka` P/Invokes in `Confluent.Kafka`, OS file-locking P/Invokes in `LiteDB`, `Thread.Sleep` in `Cosmos` `SystemUsageMonitor`).
 - **Zero build breaks on `Info` rules:** `FL0005` (`unsafe`) and `FL0007` (`ConfigureAwait(false)`, auto-virtualized in rewritten assemblies) default to `Info`.
@@ -75,3 +76,20 @@ Rewrote 6 managed Schema Registry assemblies (`Confluent.SchemaRegistry`, `Serde
 | `CachedDekRegistryClient.GetKekAsync` vs `Dispose()` | `ExploreSchedules` (`11 ms`) | `Dispose()` disposes `cacheMutex` while in-flight calls hold it across network `await`s, throwing `ObjectDisposedException` on `cacheMutex.Release()`. ([Issue #2704](https://github.com/confluentinc/confluent-kafka-dotnet/issues/2704) · [PR #2705](https://github.com/confluentinc/confluent-kafka-dotnet/pull/2705)) |
 
 **Faultline improvements driven (`v1.7.0`):** Post-unlock `Sim.Yield()` injection in `PreemptionInjector` after `ExitSyncLock()` and `SemaphoreSlim.Release` / `SimTimeHooks.Release` to expose use-after-unlock races under `ExploreSchedules`.
+
+---
+
+## Live DST Case Study 4: Azure Service Bus .NET SDK (`Azure.Messaging.ServiceBus`)
+
+Rewrote unmodified `Azure.Messaging.ServiceBus.dll` + `Azure.Core.dll` (`main` @ `f0e71eba`, `465` intercepted BCL call sites) with `--preempt` and `--rewrite-seeded-random`. Five adversarial probes detonated real upstream bugs in `< 0.4 s` with zero Faultline deadlocks or hangs:
+
+| Scenario | Mode / Seed | Finding & Upstream Tracking |
+|---|---|---|
+| `ConcurrentExpiringSet<TKey>` `AddOrUpdate` vs cleanup empty-reset | `ExploreSchedules` (`s1:p2@0=1,3=1`, `5 ms`) | Overwrites `_cleanupTaskCompletionSource` without re-checking `!_dictionary.IsEmpty`, losing the wakeup and leaking expired entries indefinitely. ([Issue #65566](https://github.com/Azure/azure-sdk-for-net/issues/65566) · [PR #65567](https://github.com/Azure/azure-sdk-for-net/pull/65567)) |
+| `CbsTokenProvider.Dispose()` vs in-flight `AcquireJwtTokenAsync()` | `ExploreSchedules` (`s1:p0`, `10 ms`) | `Dispose()` disposes `TokenAcquireSemaphore` while held across `await Credential.GetTokenUsingDefaultScopeAsync(...)`, throwing `ObjectDisposedException` on `Release()`. ([Issue #65568](https://github.com/Azure/azure-sdk-for-net/issues/65568) · [PR #65569](https://github.com/Azure/azure-sdk-for-net/pull/65569)) |
+| `AmqpReceiver.OnReceiverLinkClosed` non-session link closure | Unit / DST (`30 ms`) | Missing parentheses around `||` causes `!(exception is ServiceBusException)` to wrap non-session receiver link closures as `ServiceBusFailureReason.SessionLockLost`. ([Issue #65570](https://github.com/Azure/azure-sdk-for-net/issues/65570) · [PR #65571](https://github.com/Azure/azure-sdk-for-net/pull/65571)) |
+| `ProcessorReceiveActions.CancelMessageLockRenewalAsync` | Unit / DST (`35 ms`) | Disposes `_lockRenewalCancellationSource` before `await Task.WhenAll(_renewalTasks.Keys)`, throwing `ObjectDisposedException` in winding-down renewal tasks. ([Issue #65572](https://github.com/Azure/azure-sdk-for-net/issues/65572) · [PR #65573](https://github.com/Azure/azure-sdk-for-net/pull/65573)) |
+| `CancellationTokenSourceExtensions.CancelAfterLockExpired` with `DateTimeOffset.MaxValue` | `Replay` (`Seed=1`, `15 ms`) | Passes `LockedUntil - DateTimeOffset.UtcNow` directly to `CancelAfter(TimeSpan)` with no upper bound, throwing `ArgumentOutOfRangeException` in `ProcessMessageEventArgs` ctor. ([Issue #65574](https://github.com/Azure/azure-sdk-for-net/issues/65574) · [PR #65575](https://github.com/Azure/azure-sdk-for-net/pull/65575)) |
+| `ServiceBusAdministrationClient.CreateQueueAsync` (`ForwardTo`) cancellation | `Replay` (`Seed=1`, `22 ms`) | `HttpRequestAndResponse.GetTokenAsync` hardcodes `CancellationToken.None` instead of forwarding the caller's token. ([Issue #65576](https://github.com/Azure/azure-sdk-for-net/issues/65576) · [PR #65577](https://github.com/Azure/azure-sdk-for-net/pull/65577)) |
+
+**Faultline improvements driven (`v1.7.1`):** Enforced .NET BCL `MaxSupportedTimeout` (`0xfffffffe` ms) in `SimTimeHooks.CancelAfter` and `SimTimeHooks.CreateCancellationTokenSource` so overflowing `TimeSpan` delays throw `ArgumentOutOfRangeException` identically to the real BCL.
