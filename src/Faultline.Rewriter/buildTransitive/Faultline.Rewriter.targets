@@ -13,11 +13,12 @@
       <_FaultlineAssembliesArg Condition="'$(FaultlineRewriteAssemblies)' != ''">--assemblies "$(FaultlineRewriteAssemblies)"</_FaultlineAssembliesArg>
       <_FaultlinePreemptArg Condition="'$(FaultlineInjectPreemptionPoints)' == 'true'">--preempt</_FaultlinePreemptArg>
       <_FaultlinePreemptTypesArg Condition="'$(FaultlinePreemptionTypes)' != ''">--preempt-types "$(FaultlinePreemptionTypes)"</_FaultlinePreemptTypesArg>
+      <_FaultlineExcludeTypesArg Condition="'$(FaultlineExcludeTypes)' != ''">--exclude-types "$(FaultlineExcludeTypes)"</_FaultlineExcludeTypesArg>
       <_FaultlineSeededRandomArg Condition="'$(FaultlineRewriteSeededRandom)' == 'true'">--rewrite-seeded-random</_FaultlineSeededRandomArg>
       <_FaultlineCheckRuntimeAsyncArg Condition="'$(FaultlineCheckRuntimeAsyncMode)' == 'true' and Exists('$(TargetPath)')">--check-runtime-async "$(TargetPath)"</_FaultlineCheckRuntimeAsyncArg>
     </PropertyGroup>
 
-    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg) $(_FaultlinePreemptArg) $(_FaultlinePreemptTypesArg) $(_FaultlineSeededRandomArg) $(_FaultlineCheckRuntimeAsyncArg)"
+    <Exec Command="dotnet &quot;$(FaultlineRewriterDll)&quot; --faultline &quot;$(TargetDir)Faultline.dll&quot; --dir &quot;$(TargetDir.TrimEnd('\/'))&quot; $(_FaultlineAssembliesArg) $(_FaultlinePreemptArg) $(_FaultlinePreemptTypesArg) $(_FaultlineExcludeTypesArg) $(_FaultlineSeededRandomArg) $(_FaultlineCheckRuntimeAsyncArg)"
           StandardOutputImportance="Normal" />
   </Target>
 </Project>

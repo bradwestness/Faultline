@@ -539,6 +539,85 @@ public sealed class SimPreemptionTests
         }
     }
 
+    [Fact]
+    public void PreemptionInjector_MatchesGenericTypeWithoutArity_AndInjectsConcurrentCollectionYields()
+    {
+        const string source = """
+            using System.Collections.Concurrent;
+            using System.Threading;
+
+            namespace Sample.Caching
+            {
+                public sealed class GenericCache<TKey, TValue> where TKey : notnull
+                {
+                    private readonly ConcurrentDictionary<TKey, TValue> _map = new();
+                    private readonly ConcurrentQueue<TKey> _queue = new();
+                    private readonly ReaderWriterLockSlim _rwLock = new();
+
+                    public TValue GetOrInsert(TKey key, TValue val)
+                    {
+                        if (_map.TryGetValue(key, out var existing))
+                        {
+                            return existing;
+                        }
+
+                        _queue.Enqueue(key);
+                        return _map.GetOrAdd(key, val);
+                    }
+
+                    public void TouchLock()
+                    {
+                        _rwLock.EnterReadLock();
+                        try
+                        {
+                            _ = _map.TryGetValue(default!, out _);
+                        }
+                        finally
+                        {
+                            _rwLock.ExitReadLock();
+                        }
+                    }
+                }
+            }
+            """;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-generic-preempt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "GenericPreemptLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var dllPath = Path.Combine(tempDir, "GenericPreemptLib.dll");
+            Assert.True(compilation.Emit(dllPath).Success);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+            // Filter uses bare generic name without `2 suffix!
+            var result = rewriter.RewriteFile(dllPath, faultlinePath, new RewriteOptions
+            {
+                PreemptionTypes = ["GenericCache"],
+            });
+
+            // Expect yields before TryGetValue, Enqueue, GetOrAdd, and EnterReadLock
+            // (the TryGetValue inside _rwLock try/finally is lock-protected and must NOT get a yield).
+            Assert.Equal(4, result.InjectedPreemptionCount);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static string CompileToTempDll(string source, string outputPath)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);

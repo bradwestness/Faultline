@@ -95,6 +95,11 @@ public static class DefaultRewriteRules
         Call("System.Guid", "CreateVersion7", ["System.DateTimeOffset"], "Faultline.Interception.SimRandomHooks", "CreateVersion7"),
         Call("System.Security.Cryptography.RandomNumberGenerator", "Fill", ["System.Span`1<System.Byte>"], "Faultline.Interception.SimRandomHooks", "FillCryptoBytes"),
         Call("System.Security.Cryptography.RandomNumberGenerator", "GetBytes", ["System.Int32"], "Faultline.Interception.SimRandomHooks", "GetCryptoBytes"),
+        VirtualInstanceCall("System.Security.Cryptography.RandomNumberGenerator", "GetBytes", ["System.Byte[]"], "Faultline.Interception.SimRandomHooks", "GetCryptoBytes"),
+        VirtualInstanceCall("System.Security.Cryptography.RandomNumberGenerator", "GetBytes", ["System.Byte[]", "System.Int32", "System.Int32"], "Faultline.Interception.SimRandomHooks", "GetCryptoBytes"),
+        VirtualInstanceCall("System.Security.Cryptography.RandomNumberGenerator", "GetBytes", ["System.Span`1<System.Byte>"], "Faultline.Interception.SimRandomHooks", "GetCryptoBytes"),
+        VirtualInstanceCall("System.Security.Cryptography.RandomNumberGenerator", "GetNonZeroBytes", ["System.Byte[]"], "Faultline.Interception.SimRandomHooks", "GetNonZeroCryptoBytes"),
+        VirtualInstanceCall("System.Security.Cryptography.RandomNumberGenerator", "GetNonZeroBytes", ["System.Span`1<System.Byte>"], "Faultline.Interception.SimRandomHooks", "GetNonZeroCryptoBytes"),
 
         // Task scheduling & ThreadPool
         Call("System.Threading.Tasks.Task", "Run", ["System.Action"], "Faultline.Interception.SimSchedulerHooks", "Run"),
@@ -196,6 +201,8 @@ public static class DefaultRewriteRules
         Ctor("System.Net.Http.SocketsHttpHandler", [], "Faultline.Interception.SimNetworkHooks", "CreateSocketsHttpHandler"),
         Ctor("System.Net.Http.HttpClientHandler", [], "Faultline.Interception.SimNetworkHooks", "CreateHttpClientHandler"),
         Ctor("System.Net.Http.HttpClient", [], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
+        Ctor("System.Net.Http.HttpClient", ["System.Net.Http.HttpMessageHandler"], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
+        Ctor("System.Net.Http.HttpClient", ["System.Net.Http.HttpMessageHandler", "System.Boolean"], "Faultline.Interception.SimNetworkHooks", "CreateHttpClient"),
         Call("System.Net.Dns", "GetHostAddressesAsync", ["System.String"], "Faultline.Interception.SimNetworkHooks", "GetHostAddressesAsync"),
         Call("System.Net.Dns", "GetHostAddressesAsync", ["System.String", "System.Threading.CancellationToken"], "Faultline.Interception.SimNetworkHooks", "GetHostAddressesAsync"),
         Call("System.Net.Dns", "GetHostAddressesAsync", ["System.String", "System.Net.Sockets.AddressFamily", "System.Threading.CancellationToken"], "Faultline.Interception.SimNetworkHooks", "GetHostAddressesAsync"),

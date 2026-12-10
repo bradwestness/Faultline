@@ -44,6 +44,7 @@ namespace Faultline.Rewriter
             string? faultlineDll = null;
             string? assembliesArg = null;
             string? preemptTypesArg = null;
+            string? excludeTypesArg = null;
             string? checkRuntimeAsyncPath = null;
             var injectPreemptions = false;
             var rewriteSeededRandom = false;
@@ -71,6 +72,9 @@ namespace Faultline.Rewriter
                     case "--preempt-types" when i + 1 < args.Length:
                         preemptTypesArg = args[++i];
                         break;
+                    case "--exclude-types" when i + 1 < args.Length:
+                        excludeTypesArg = args[++i];
+                        break;
                     case "--check-runtime-async" when i + 1 < args.Length:
                         checkRuntimeAsyncPath = args[++i];
                         break;
@@ -92,11 +96,13 @@ namespace Faultline.Rewriter
             }
 
             var preemptTypes = SplitList(preemptTypesArg);
-            var options = injectPreemptions || preemptTypes is { Length: > 0 } || rewriteSeededRandom
+            var excludeTypes = SplitList(excludeTypesArg);
+            var options = injectPreemptions || preemptTypes is { Length: > 0 } || excludeTypes is { Length: > 0 } || rewriteSeededRandom
                 ? new RewriteOptions
                 {
                     InjectPreemptionPoints = injectPreemptions,
                     PreemptionTypes = preemptTypes,
+                    ExcludeTypes = excludeTypes,
                     RewriteSeededRandom = rewriteSeededRandom,
                 }
                 : null;
@@ -153,7 +159,7 @@ namespace Faultline.Rewriter
 
         private static void PrintUsage(TextWriter error)
         {
-            error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--rewrite-seeded-random] [--check-runtime-async <TestAssembly.dll>]");
+            error.WriteLine("Usage: Faultline.Rewriter --faultline <Faultline.dll> [--dir <OutputDir>] [--assemblies <a.dll;b.dll>] [--file <target.dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--exclude-types <TypeB;Ns.*>] [--rewrite-seeded-random] [--check-runtime-async <TestAssembly.dll>]");
         }
 
         private sealed record ParsedCliArgs(

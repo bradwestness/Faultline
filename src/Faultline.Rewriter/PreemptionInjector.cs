@@ -33,6 +33,13 @@ public sealed record RewriteOptions
     /// </summary>
     public bool RewriteSeededRandom { get; init; }
 
+    /// <summary>
+    /// Optional list of type names or wildcard prefixes (e.g. <c>SystemUsageMonitor</c>,
+    /// <c>MyVendor.Telemetry.*</c>) to exclude completely from IL rewriting and preemption injection.
+    /// Useful for ambient background monitors that block on <c>Thread.Sleep</c> inside <c>Task.Run</c>.
+    /// </summary>
+    public IReadOnlyCollection<string>? ExcludeTypes { get; init; }
+
     internal bool HasPreemptionEnabled
         => InjectPreemptionPoints || PreemptionTypes is { Count: > 0 };
 }
@@ -72,10 +79,20 @@ internal static class PreemptionInjector
             return options.InjectPreemptionPoints;
         }
 
+        return MatchesAnyFilter(type, filters);
+    }
+
+    public static bool MatchesAnyFilter(TypeDefinition type, IReadOnlyCollection<string> filters)
+    {
         var fullName = type.FullName;
         var outerFullName = StripNestedSuffix(fullName);
         var simpleName = type.Name?.Value ?? string.Empty;
         var outerSimpleName = ExtractSimpleName(outerFullName);
+
+        var fullNameNoArity = StripGenericArity(fullName);
+        var outerFullNameNoArity = StripGenericArity(outerFullName);
+        var simpleNameNoArity = StripGenericArity(simpleName);
+        var outerSimpleNameNoArity = StripGenericArity(outerSimpleName);
 
         foreach (var rawFilter in filters)
         {
@@ -85,7 +102,8 @@ internal static class PreemptionInjector
             }
 
             var filter = rawFilter.Trim();
-            if (MatchesFilter(filter, fullName, outerFullName, simpleName, outerSimpleName))
+            if (MatchesFilter(filter, fullName, outerFullName, simpleName, outerSimpleName)
+                || MatchesFilter(filter, fullNameNoArity, outerFullNameNoArity, simpleNameNoArity, outerSimpleNameNoArity))
             {
                 return true;
             }
@@ -345,12 +363,20 @@ internal static class PreemptionInjector
             return false;
         }
 
-        return declaringType switch
+        var genericIdx = declaringType.IndexOf('<');
+        var rawDeclaringType = genericIdx >= 0 ? declaringType[..genericIdx] : declaringType;
+
+        return rawDeclaringType switch
         {
             "System.Threading.Interlocked" => true,
             "System.Threading.Volatile" => true,
             "System.Threading.Monitor" => methodName is "Enter" or "TryEnter" or "Wait" or "Pulse" or "PulseAll",
             "System.Threading.Lock" => methodName is "Enter" or "TryEnter" or "EnterScope",
+            "System.Threading.ReaderWriterLockSlim" => methodName is "EnterReadLock" or "TryEnterReadLock" or "EnterWriteLock" or "TryEnterWriteLock" or "EnterUpgradeableReadLock" or "TryEnterUpgradeableReadLock",
+            "System.Collections.Concurrent.ConcurrentDictionary`2" => methodName is "TryGetValue" or "TryAdd" or "TryRemove" or "TryUpdate" or "GetOrAdd" or "AddOrUpdate" or "get_Item" or "set_Item" or "ContainsKey" or "Clear",
+            "System.Collections.Concurrent.ConcurrentQueue`1" => methodName is "Enqueue" or "TryDequeue" or "TryPeek" or "Clear",
+            "System.Collections.Concurrent.ConcurrentStack`1" => methodName is "Push" or "PushRange" or "TryPop" or "TryPopRange" or "TryPeek" or "Clear",
+            "System.Collections.Concurrent.ConcurrentBag`1" => methodName is "Add" or "TryTake" or "TryPeek" or "Clear",
             _ => false,
         };
     }
@@ -436,5 +462,11 @@ internal static class PreemptionInjector
     {
         var dot = fullName.LastIndexOf('.');
         return dot >= 0 ? fullName[(dot + 1)..] : fullName;
+    }
+
+    private static string StripGenericArity(string name)
+    {
+        var tick = name.IndexOf('`');
+        return tick >= 0 ? name[..tick] : name;
     }
 }
