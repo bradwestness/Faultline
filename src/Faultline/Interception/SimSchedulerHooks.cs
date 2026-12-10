@@ -340,7 +340,7 @@ public static class SimSchedulerHooks
     public static TaskCompletionSource<TResult> CreateTaskCompletionSource<TResult>(object? state, TaskCreationOptions creationOptions)
         => new(state, SanitizeTaskCreationOptions(creationOptions));
 
-    private static TaskCreationOptions SanitizeTaskCreationOptions(TaskCreationOptions creationOptions)
+    public static TaskCreationOptions SanitizeTaskCreationOptions(TaskCreationOptions creationOptions)
         => SimContext.IsSimulating
             ? creationOptions & ~TaskCreationOptions.RunContinuationsAsynchronously
             : creationOptions;

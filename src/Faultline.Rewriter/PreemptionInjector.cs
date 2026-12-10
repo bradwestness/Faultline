@@ -142,18 +142,21 @@ internal static class PreemptionInjector
                 && IsYieldCandidate(current))
             {
                 SpliceYieldBefore(instructions, ref i, current.OpCode == CilOpCodes.Volatile, hooks.Yield);
+                current = instructions[i];
                 injectedYields++;
                 modified = true;
             }
 
             if (isLockEnter)
             {
+                StripTailcallPrefix(instructions, i);
                 instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.EnterSyncLock));
                 i++;
                 modified = true;
             }
             else if (isLockExit)
             {
+                StripTailcallPrefix(instructions, i);
                 instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.ExitSyncLock));
                 i++;
                 modified = true;
@@ -168,6 +171,7 @@ internal static class PreemptionInjector
                 && (protectedInstructions is null || !protectedInstructions.Contains(current))
                 && IsPostReleaseYieldTarget(current))
             {
+                StripTailcallPrefix(instructions, i);
                 instructions.Insert(i + 1, new CilInstruction(CilOpCodes.Call, hooks.Yield));
                 i++;
                 injectedYields++;
@@ -436,14 +440,11 @@ internal static class PreemptionInjector
             return false;
         }
 
-        return methodName == "Release"
-            && declaringType is "System.Threading.SemaphoreSlim" or "Faultline.Interception.SimTimeHooks";
+        return (methodName == "Release" && declaringType is "System.Threading.SemaphoreSlim" or "Faultline.Interception.SimTimeHooks")
+            || declaringType == "System.Threading.Interlocked";
     }
 
-    private static bool TryGetCalledMethod(
-        CilInstruction instruction,
-        out string declaringType,
-        out string methodName)
+    private static bool TryGetCalledMethod(CilInstruction instruction, out string declaringType, out string methodName)
     {
         if (instruction.OpCode != CilOpCodes.Call && instruction.OpCode != CilOpCodes.Callvirt)
         {
@@ -471,28 +472,27 @@ internal static class PreemptionInjector
         return true;
     }
 
+    private static void StripTailcallPrefix(CilInstructionCollection instructions, int callIndex)
+    {
+        for (var p = callIndex - 1; p >= 0 && IsPrefixOpCode(instructions[p].OpCode); p--)
+        {
+            if (instructions[p].OpCode == CilOpCodes.Tailcall)
+            {
+                instructions[p].OpCode = CilOpCodes.Nop;
+            }
+        }
+    }
+
     private static bool IsPrefixOpCode(CilOpCode opCode)
-        => opCode == CilOpCodes.Constrained
-            || opCode == CilOpCodes.Tailcall
-            || opCode == CilOpCodes.Readonly
-            || opCode == CilOpCodes.Unaligned
-            || opCode == CilOpCodes.Volatile;
+        => opCode == CilOpCodes.Constrained || opCode == CilOpCodes.Tailcall
+            || opCode == CilOpCodes.Readonly || opCode == CilOpCodes.Unaligned || opCode == CilOpCodes.Volatile;
 
     private static string StripNestedSuffix(string fullName)
-    {
-        var plus = fullName.IndexOf('+');
-        return plus >= 0 ? fullName[..plus] : fullName;
-    }
+        => fullName.IndexOf('+') is var plus && plus >= 0 ? fullName[..plus] : fullName;
 
     private static string ExtractSimpleName(string fullName)
-    {
-        var dot = fullName.LastIndexOf('.');
-        return dot >= 0 ? fullName[(dot + 1)..] : fullName;
-    }
+        => fullName.LastIndexOf('.') is var dot && dot >= 0 ? fullName[(dot + 1)..] : fullName;
 
     private static string StripGenericArity(string name)
-    {
-        var tick = name.IndexOf('`');
-        return tick >= 0 ? name[..tick] : name;
-    }
+        => name.IndexOf('`') is var tick && tick >= 0 ? name[..tick] : name;
 }

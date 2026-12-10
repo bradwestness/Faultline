@@ -64,6 +64,7 @@ public sealed class AssemblyRewriter
         var faultlineModule = ModuleDefinition.FromFile(faultlineAssemblyPath);
         var importer = module.DefaultImporter;
         var resolvedRules = ResolveRuleTargets(faultlineModule, importer, options);
+        var tcsOptionsSanitizer = TaskCompletionSourceSubclassSanitizer.ResolveSanitizer(faultlineModule, importer);
         var preemptionHooks = options is { HasPreemptionEnabled: true }
             ? PreemptionInjector.ResolveHooks(faultlineModule, importer)
             : null;
@@ -86,7 +87,8 @@ public sealed class AssemblyRewriter
                     continue;
                 }
 
-                var methodRewrites = RewriteMethodBody(body, resolvedRules);
+                var methodRewrites = RewriteMethodBody(body, resolvedRules)
+                    + TaskCompletionSourceSubclassSanitizer.SanitizeMethodBody(body, tcsOptionsSanitizer);
                 rewriteCount += methodRewrites;
                 if (methodRewrites > 0)
                 {

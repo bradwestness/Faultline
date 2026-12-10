@@ -266,12 +266,14 @@ public sealed class SimWorldDeterminismTests
 
         DateTimeOffset fastNow = default;
         DateTimeOffset slowNow = default;
+        long fastStartTimestamp = 0;
         long fastTimestamp = 0;
 
         world.Run(async sim =>
         {
             var fast = sim.AddHost("fast-clock", clockDriftPpm: +1000.0);
             var slow = sim.AddHost("slow-clock", clockDriftPpm: -500.0);
+            fastStartTimestamp = fast.Clock.GetTimestamp();
 
             await sim.DelayAsync(TimeSpan.FromHours(1));
 
@@ -281,8 +283,9 @@ public sealed class SimWorldDeterminismTests
         });
 
         // +1000 ppm over 1h = +3.6s; -500 ppm over 1h = -1.8s
+        Assert.True(fastStartTimestamp > 0);
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 1, 0, 3, 600, TimeSpan.Zero), fastNow);
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 59, 58, 200, TimeSpan.Zero), slowNow);
-        Assert.Equal(TimeSpan.FromSeconds(3603.6).Ticks, fastTimestamp);
+        Assert.Equal(TimeSpan.FromSeconds(3603.6).Ticks, fastTimestamp - fastStartTimestamp);
     }
 }
