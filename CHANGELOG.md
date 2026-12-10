@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-10
+
 ### Added
 - **Deterministic `HttpClient(HttpMessageHandler)` & `HttpClient(HttpMessageHandler, bool)` Interception (`SimNetworkHooks`):** Intercepts both handler-accepting `HttpClient` constructors and wraps custom `HttpMessageHandler` instances in `SimDeterministicHttpMessageHandler` while simulating (completing via `SimEngine.CompleteDeterministically`). Prevents unrewritten BCL `HttpClient.SendAsync` `ConfigureAwait(false)` continuations from escaping to the real `ThreadPool` and deadlocking `SimWorld` (discovered during the Azure Cosmos DB .NET SDK sweep).
 - **Instance `RandomNumberGenerator` Interception (`SimRandomHooks`):** Added `VirtualInstanceCall` rules for `RandomNumberGenerator.GetBytes(byte[])`, `GetBytes(byte[], int, int)`, `GetBytes(Span<byte>)`, `GetNonZeroBytes(byte[])`, and `GetNonZeroBytes(Span<byte>)` for `netstandard2.0` libraries.
@@ -143,7 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/bradwestness/Faultline/compare/v1.6.2...v1.7.0
+[1.6.2]: https://github.com/bradwestness/Faultline/compare/v1.6.1...v1.6.2
+[1.6.1]: https://github.com/bradwestness/Faultline/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/bradwestness/Faultline/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/bradwestness/Faultline/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/bradwestness/Faultline/compare/v1.3.0...v1.4.0
