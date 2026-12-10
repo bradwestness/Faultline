@@ -1,12 +1,12 @@
 # OSS Determinism Sweep
 
-To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 10 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, **Azure Service Bus .NET SDK**, and **Npgsql**.
+To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 12 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, **Azure Service Bus .NET SDK**, **Npgsql**, **StackExchange.Redis**, and **Microsoft.Azure.StackExchangeRedis**.
 
 > **Want to run this process on your own library?** See the step-by-step [[Maintainer DST Guide|Maintainer-DST-Guide]].
 
 ## Static Audit (`dotnet fl audit`)
 
-Zero-config source scans across **5,291 C# files** (0 crashes, ~270 files/sec):
+Zero-config source scans across **5,645 C# files** (0 crashes, ~270 files/sec):
 
 | Repository | Scope | Files | Warnings (`FL0001`–`FL0004`, `FL0006`) | Info (`FL0005`, `FL0007`) | Total |
 |---|---|---:|---:|---:|---:|
@@ -20,7 +20,9 @@ Zero-config source scans across **5,291 C# files** (0 crashes, ~270 files/sec):
 | **Confluent Kafka SDK** (`confluentinc/confluent-kafka-dotnet`) | All 13 `src/` projects | 409 | 894 | 318 | **1,212** |
 | **Azure Service Bus SDK** (`Azure/azure-sdk-for-net`) | `Azure.Messaging.ServiceBus/src/` | 154 | 0 | 345 | **345** |
 | **Npgsql** (`npgsql/npgsql`) | `src/Npgsql/` | 299 | 1 | 666 | **667** |
-| **Total** | | **5,291** | **1,012** | **1,530** | **2,542** |
+| **StackExchange.Redis** (`StackExchange/StackExchange.Redis`) | `src/StackExchange.Redis/` | 345 | 5 | 45 | **50** |
+| **Microsoft.Azure.StackExchangeRedis** (`Azure/Microsoft.Azure.StackExchangeRedis`) | `src/` | 9 | 0 | 22 | **22** |
+| **Total** | | **5,645** | **1,017** | **1,597** | **2,614** |
 
 - **High signal on hard escapes:** Warnings flag genuine OS/native boundaries (e.g., `librdkafka` P/Invokes in `Confluent.Kafka`, OS file-locking P/Invokes in `LiteDB`, `Thread.Sleep` in `Cosmos` `SystemUsageMonitor`).
 - **Zero build breaks on `Info` rules:** `FL0005` (`unsafe`) and `FL0007` (`ConfigureAwait(false)`, auto-virtualized in rewritten assemblies) default to `Info`.
@@ -111,3 +113,18 @@ Rewrote unmodified `Npgsql.dll` (`main` @ `dee1c6f`, `763` intercepted BCL call 
 | `NpgsqlReadBuffer` `CancellationTimeout = 0` ("Zero for infinity") | Loopback / DST (`2 s`) | All three read paths guard `if (cancellationTimeout > 0)` and omit `Timeout = InfiniteTimeSpan` when `cancellationTimeout == 0`, re-arming `CommandTimeout` and breaking the connection prematurely. ([Issue #6810](https://github.com/npgsql/npgsql/issues/6810) · [PR #6811](https://github.com/npgsql/npgsql/pull/6811)) |
 
 **Faultline improvements driven (`v1.8.0`):** Added transparent `new NetworkStream(Socket, ...)` (4 constructors → `SimNetworkStream`), `Socket` property/option hooks (`AddressFamily`, `Connected`, `NoDelay`, `Blocking`, `ReceiveTimeout`, `SendTimeout`, `ReceiveBufferSize`, `SendBufferSize`, `SetSocketOption`, `GetSocketOption`), `Socket.Connect(EndPoint)`, `Socket.Select`, and sync `Dns.GetHostAddresses` (+ `"localhost"` resolution) in `SimSocketOptionHooks`, `SimSocketHooks`, and `SimNetworkHooks`, plus the [[Maintainer DST Guide|Maintainer-DST-Guide]].
+
+---
+
+## Live DST Case Study 6: `StackExchange.Redis` & `Microsoft.Azure.StackExchangeRedis`
+
+Rewrote unmodified `StackExchange.Redis.dll` (`172` intercepted BCL sites + `TaskResultBox<T>` subclass base-constructor sanitization) over a virtual `DuplexTransport` RESP server and unmodified `Microsoft.Azure.StackExchangeRedis.dll` (`42` intercepted BCL sites including `System.Timers.Timer`) with `--preempt`. Baseline connect + pipelined `StringGetAsync` + `DisposeAsync` ran 10 deterministic seeds in `8 ms` (`0.8 ms`/seed), while adversarial probes surfaced 4 upstream issue/PR pairs across both libraries:
+
+| Scenario | Mode / Seed | Finding & Upstream Tracking |
+|---|---|---|
+| `TokenManager.StartManagingConnection` vs `StopManagingConnection` lost-start race & `allServersReauthenticated` race | `ExploreSchedules` (`s1:p1@5=1`, `41 ms`) | Unsynchronized `Interlocked` transitions + `_heartbeatTimer.Start()`/`Stop()` permanently stop the Entra ID refresh heartbeat while `_connectionCount == 1`; `bool allServersReauthenticated` mutated across concurrent `Task.Run` tasks. ([Issue #103](https://github.com/Azure/Microsoft.Azure.StackExchangeRedis/issues/103) · [PR #104](https://github.com/Azure/Microsoft.Azure.StackExchangeRedis/pull/104)) |
+| `TokenManager.AcquireTokenAsync` & `InvokeHandlerWithTimeoutAsync` | `Replay` (`Seed=1`, `1–16 ms`) | Sleeps an extra backoff interval after the final failed attempt; writes `_tokenExpiry` before `GetUserName(_token)` (poisoning expiry with `IdentityObjectId == null` on bad JWTs); `Task.WhenAny` never awaits `invocation`, silently swallowing event-handler exceptions. ([Issue #105](https://github.com/Azure/Microsoft.Azure.StackExchangeRedis/issues/105) · [PR #106](https://github.com/Azure/Microsoft.Azure.StackExchangeRedis/pull/106)) |
+| `MultiGroupMultiplexer.AddAsync` & `RunHealthCheckAsync` vs `DisposeAsync` / `Remove` | `ExploreSchedules` (`s1:p0`, `85 ms`) | `AddAsync` inserts a live `ConnectionMultiplexer` into a disposed group (leaking it forever) and fires `Added`; `RunHealthCheckAsync` fires `ConnectionChanged` after `DisposeAsync()` and `Disconnected` after `Remove(member)`; `DropAll()` omits `RemoveEventHandlers` and never disposes `_pollCancellation`. ([Issue #3451](https://github.com/seredis/StackExchange.Redis/issues/3451) · [PR #3452](https://github.com/seredis/StackExchange.Redis/pull/3452)) |
+| `PhysicalConnection.OnBridgeHeartbeat()` handshake timeout & `TaskExtensions.TimeoutAfter` | Ferrous `FE0505` / `FE0419` + unit repro (`718 ms`) | `OnBridgeHeartbeat()` invokes `Shutdown(UnableToConnect)` while holding `lock (_writtenAwaitingResponse)`, creating an AB-BA lock-order cycle with `QuitAllServers()` (`lock (servers)`); `TimeoutAfter` leaks its `CancellationTokenSource` on every call. ([Issue #3453](https://github.com/seredis/StackExchange.Redis/issues/3453) · [PR #3454](https://github.com/seredis/StackExchange.Redis/pull/3454)) |
+
+**Faultline improvements driven (`v1.9.0`):** Added transparent `System.Timers.Timer` interception (`SimTimersTimerHooks`), `TaskCompletionSource` / `TaskCompletionSource<T>` subclass base-constructor sanitization (`TaskCompletionSourceSubclassSanitizer`), a strictly positive monotonic epoch in `SimClock.GetTimestamp()` for `ValueStopwatch` parity, and post-`Interlocked` preemption points (with `tail.` prefix stripping) in `PreemptionInjector`.
