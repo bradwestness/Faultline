@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-10
+
+### Added
+- **Transparent `System.Timers.Timer` Interception (`SimTimersTimerHooks`):** Intercepts `System.Timers.Timer` constructors (`()`, `(double)`, `(TimeSpan)`), `Interval`, `AutoReset`, `Enabled`, `Start()`, `Stop()`, `Close()`, `BeginInit()`, `EndInit()`, `Elapsed +=`/`-=`, and `Component.Disposed` cleanup onto `SimEngine`'s virtual clock with BCL millisecond-ceiling (`Math.Ceiling`), `ArgumentException` bounds, and `Elapsed` exception-suppression parity (discovered during the `Microsoft.Azure.StackExchangeRedis` sweep).
+- **`TaskCompletionSource` Subclass Base-Constructor Sanitization (`TaskCompletionSourceSubclassSanitizer`):** Splices `SimSchedulerHooks.SanitizeTaskCreationOptions(TaskCreationOptions)` before `call instance void TaskCompletionSource[.ctor]` base-constructor calls in subclasses (such as `StackExchange.Redis`'s `TaskResultBox<T> : TaskCompletionSource<T>`), preventing `TaskCreationOptions.RunContinuationsAsynchronously` from escaping `Task.WhenAll`/`Task.WhenAny` continuations onto the real `ThreadPool`.
+- **Post-`Interlocked` Synchronous Preemption Points (`PreemptionInjector`):** Injects `Sim.Yield()` after `System.Threading.Interlocked.*` calls (outside lock-protected regions) when preemption injection is enabled, allowing `SimRunner.ExploreSchedules` to surface lost-start / lost-wakeup races around atomic counter transitions.
+
+### Fixed
+- **Non-Zero Monotonic Epoch for `SimClock.GetTimestamp()`:** Anchored `SimClock.GetTimestamp()` at a strictly positive deterministic epoch (`TimestampEpochTicks = TimeSpan.TicksPerDay`) independent of wall-clock `Offset`, preventing `ValueStopwatch` implementations across ASP.NET Core, `StackExchange.Redis`, and OpenTelemetry from treating `t = 0` (`GetTimestamp() == 0`) as uninitialized or jumping backward under `SimFaultAction.SetClockSkew`.
+- **`PreemptionInjector` Pre+Post Yield Refresh & `tail.` Prefix Safety:** Refreshed `current = instructions[i]` after `SpliceYieldBefore` so calls receiving both pre- and post-yields emit both points reliably, and stripped any preceding `tail.` CIL prefix to `nop` before post-call insertion so rewritten tail-called `Interlocked`/`Monitor`/`SemaphoreSlim` methods remain valid ECMA-335 CIL.
+
 ## [1.8.0] - 2026-12-10
 
 ### Added

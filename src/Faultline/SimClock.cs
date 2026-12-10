@@ -7,6 +7,9 @@ namespace Faultline;
 public sealed class SimClock : TimeProvider
 {
     private const double PartsPerMillion = 1_000_000.0;
+    // Non-zero deterministic monotonic epoch so Stopwatch.GetTimestamp() / TimeProvider.GetTimestamp()
+    // is strictly positive even at t=0 (BCL/ASP.NET/StackExchange.Redis ValueStopwatch treats 0 as uninitialized).
+    private const long TimestampEpochTicks = TimeSpan.TicksPerDay;
 
     private readonly SimEngine _engine;
     private readonly SimHost? _host;
@@ -36,7 +39,7 @@ public sealed class SimClock : TimeProvider
         => _engine.CurrentTime + Offset + TimeSpan.FromTicks(ComputeDriftTicks());
 
     public override long GetTimestamp()
-        => (_engine.CurrentTime - _engine.StartTime + Offset).Ticks + ComputeDriftTicks();
+        => TimestampEpochTicks + (_engine.CurrentTime - _engine.StartTime).Ticks + ComputeDriftTicks();
 
     private long ComputeDriftTicks()
     {

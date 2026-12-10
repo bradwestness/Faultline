@@ -10,7 +10,7 @@
 | `DateTimeOffset.UtcNow`, `DateTimeOffset.Now` | `SimTimeHooks.GetDateTimeOffsetUtcNow()` / `GetDateTimeOffsetNow()` |
 | `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Stopwatch.StartNew()`, `new Stopwatch()` (`Start`/`Stop`/`Reset`/`Restart`/`Elapsed*`), `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.*` / `SimStopwatchHooks.*` |
 | `TimeProvider.System` & cached `TimeProvider.System` instance calls (`GetUtcNow`, `GetLocalNow`, `GetTimestamp`, `GetElapsedTime`, `CreateTimer`) | `SimTimeHooks.GetSystemTimeProvider()` / `SimTimeHooks.*(TimeProvider, ...)` |
-| `new PeriodicTimer(TimeSpan[, TimeProvider])` | `SimTimeHooks.CreatePeriodicTimer(...)` |
+| `new PeriodicTimer(TimeSpan[, TimeProvider])` & `new System.Timers.Timer(...)` (`Interval`, `AutoReset`, `Enabled`, `Start`/`Stop`/`Close`/`BeginInit`/`EndInit`/`Elapsed`) | `SimTimeHooks.CreatePeriodicTimer(...)` / `SimTimersTimerHooks.*` |
 | `Task.Delay(...)` (all overloads, including `Timeout.Infinite` / `Timeout.InfiniteTimeSpan` & `TimeProvider`), `Task.WaitAsync(...)` (all 10 overloads), `SemaphoreSlim.WaitAsync(...)` (all 6 overloads) & `Release(...)` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` / `Release(...)` |
 | `new CancellationTokenSource(TimeSpan / int[, TimeProvider])`, `CancelAfter(...)`, `CancelAsync()` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` / `CancelAsync(...)` |
 | `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
@@ -19,7 +19,7 @@
 | `ThreadPool.QueueUserWorkItem(...)` (including generic `<TState>`) & `UnsafeQueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` / `UnsafeQueueUserWorkItem(...)` |
 | `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
 | `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>`/`IAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
-| `new TaskCompletionSource(TaskCreationOptions)` & `new TaskCompletionSource<T>(TaskCreationOptions)` (including `(object?, TaskCreationOptions)`) | `SimSchedulerHooks.CreateTaskCompletionSource(...)` (strips `RunContinuationsAsynchronously` during simulation) |
+| `new TaskCompletionSource(TaskCreationOptions)`, `new TaskCompletionSource<T>(TaskCreationOptions)`, and subclass `base(..., TaskCreationOptions)` calls | `SimSchedulerHooks.CreateTaskCompletionSource(...)` / `SanitizeTaskCreationOptions(...)` (strips `RunContinuationsAsynchronously` during simulation) |
 | `ChannelReader<T>.ReadAllAsync(CancellationToken)` & `Task.WhenEach(...)` | `SimChannelHooks.ReadAllAsync(...)` / `WhenEach(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) & opt-in `new Random(int)` (`<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>`) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) / `CreateRandom(int)` (`SeededAmbientSimRandom`) |

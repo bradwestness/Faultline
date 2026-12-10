@@ -1,3 +1,7 @@
+using System.Runtime.Loader;
+using AsmResolver.DotNet;
+using AsmResolver.DotNet.Code.Cil;
+using AsmResolver.PE.DotNet.Cil;
 using Faultline.Rewriter;
 using Faultline.Testing;
 using Faultline.TestSubject;
@@ -508,26 +512,25 @@ public sealed class SimPreemptionTests
             var resNone = rewriter.RewriteFile(dllNone, faultlinePath);
             Assert.Equal(0, resNone.InjectedPreemptionCount);
 
-            // 2. Whole-assembly opt-in: both CounterA (5 calls incl. post-Monitor.Exit) and CounterB (1 call) = 6 preemption points.
+            // 2. Whole-assembly opt-in: both CounterA (6 calls incl. post-Interlocked & post-Monitor.Exit) and CounterB (2 calls incl. post-Interlocked) = 8 preemption points.
             var dllAll = CompileToTempDll(source, Path.Combine(tempDir, "all.dll"));
             var resAll = rewriter.RewriteFile(dllAll, faultlinePath, new RewriteOptions { InjectPreemptionPoints = true });
-            Assert.Equal(6, resAll.InjectedPreemptionCount);
+            Assert.Equal(8, resAll.InjectedPreemptionCount);
 
-            // 3. Wildcard filter (Sample.LockFree.*): only CounterA (5 calls).
+            // 3. Wildcard filter (Sample.LockFree.*): only CounterA (6 calls).
             var dllWildcard = CompileToTempDll(source, Path.Combine(tempDir, "wildcard.dll"));
             var resWildcard = rewriter.RewriteFile(dllWildcard, faultlinePath, new RewriteOptions
             {
                 PreemptionTypes = ["Sample.LockFree.*"],
             });
-            Assert.Equal(5, resWildcard.InjectedPreemptionCount);
-            // 4. Simple type name filter (CounterB): only CounterB (1 call).
+            Assert.Equal(6, resWildcard.InjectedPreemptionCount);
+            // 4. Simple type name filter (CounterB): only CounterB (2 calls).
             var dllSimple = CompileToTempDll(source, Path.Combine(tempDir, "simple.dll"));
             var resSimple = rewriter.RewriteFile(dllSimple, faultlinePath, new RewriteOptions
             {
                 PreemptionTypes = ["CounterB"],
             });
-            Assert.Equal(1, resSimple.InjectedPreemptionCount);
-
+            Assert.Equal(2, resSimple.InjectedPreemptionCount);
             // 5. CLI --preempt and --preempt-types flags.
             var dllCli = CompileToTempDll(source, Path.Combine(tempDir, "cli.dll"));
             var exitCode = RewriterCli.Run(["--faultline", faultlinePath, "--file", dllCli, "--preempt-types", "Sample.Other.CounterB"]);
@@ -710,6 +713,60 @@ public sealed class SimPreemptionTests
                     }));
 
             Assert.IsType<Xunit.Sdk.EqualException>(failure.InnerException);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PreemptionInjector_TailPrefixedInterlockedCall_StripsTailcallSoRewrittenIlJitsCleanly()
+    {
+        const string source = """
+            using System.Threading;
+            namespace TailSample
+            {
+                public sealed class Counter
+                {
+                    private int _value;
+                    public int Increment() => Interlocked.Increment(ref _value);
+                }
+            }
+            """;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-tail-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var dllPath = CompileToTempDll(source, Path.Combine(tempDir, "tail.dll"));
+
+            // Synthesize a `tail.` prefix right before `call Interlocked.Increment` (matching F# tail-call emission).
+            var module = ModuleDefinition.FromFile(dllPath);
+            var incMethod = module.GetAllTypes().Single(t => t.Name == "Counter").Methods.Single(m => m.Name == "Increment");
+            var instructions = incMethod.CilMethodBody!.Instructions;
+            var callIndex = instructions.Select((ins, idx) => (ins, idx)).Single(x => x.ins.OpCode == CilOpCodes.Call).idx;
+            instructions.Insert(callIndex, new CilInstruction(CilOpCodes.Tailcall));
+            instructions.CalculateOffsets();
+            module.Write(dllPath);
+
+            var rewriter = new AssemblyRewriter();
+            var res = rewriter.RewriteFile(dllPath, typeof(SimWorld).Assembly.Location, new RewriteOptions { InjectPreemptionPoints = true });
+            Assert.True(res.InjectedPreemptionCount >= 2);
+
+            // Rewritten method must JIT and execute without InvalidProgramException.
+            var alc = new AssemblyLoadContext($"TailSample-{Guid.NewGuid():N}", isCollectible: true);
+            try
+            {
+                var asm = alc.LoadFromAssemblyPath(dllPath);
+                var counter = Activator.CreateInstance(asm.GetType("TailSample.Counter", throwOnError: true)!)!;
+                var result = (int)counter.GetType().GetMethod("Increment")!.Invoke(counter, null)!;
+                Assert.Equal(1, result);
+            }
+            finally
+            {
+                alc.Unload();
+            }
         }
         finally
         {

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.Loader;
 using Faultline;
 using Faultline.Interception;
 using Faultline.Rewriter;
+using Faultline.Testing;
 using Faultline.TestSubject;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -43,7 +45,7 @@ public sealed class RewriterEndToEndTests
             Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected virtual time, took {sw.Elapsed}");
             Assert.Equal(new DateTime(2026, 5, 1, 0, 15, 0, DateTimeKind.Utc), snapshot.UtcNow);
             Assert.Equal(new DateTimeOffset(2026, 5, 1, 0, 15, 0, TimeSpan.Zero), snapshot.OffsetNow);
-            Assert.Equal(TimeSpan.FromMinutes(15).Ticks, snapshot.Timestamp);
+            Assert.Equal(TimeSpan.TicksPerDay + TimeSpan.FromMinutes(15).Ticks, snapshot.Timestamp);
             return snapshot;
         }
 
@@ -573,8 +575,167 @@ public sealed class RewriterEndToEndTests
 
             Assert.Equal(0, exitCode);
             Assert.Equal(string.Empty, cliErr.ToString());
-            // Only Worker<T>.Touch() should be rewritten (1 DateTime.UtcNow + 1 Interlocked preemption); BackgroundMonitor is skipped.
-            Assert.Contains("Rewrote 1 call(s), injected 1 preemption point(s)", cliOut.ToString(), StringComparison.Ordinal);
+            // Only Worker<T>.Touch() should be rewritten (1 DateTime.UtcNow + 2 Interlocked pre/post preemptions); BackgroundMonitor is skipped.
+            Assert.Contains("Rewrote 1 call(s), injected 2 preemption point(s)", cliOut.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rewriter_RewritesSystemTimersTimerAndTcsSubclassAndPostInterlockedPreemption()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-redis-hooks-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string source = """
+                using System;
+                using System.Threading;
+                using System.Threading.Tasks;
+                using System.Timers;
+
+                namespace RedisPatterns
+                {
+                    public sealed class DerivedTcs<T> : TaskCompletionSource<T>
+                    {
+                        public DerivedTcs(object? state)
+                            : base(state, TaskCreationOptions.RunContinuationsAsynchronously)
+                        {
+                        }
+                    }
+
+                    public sealed class DerivedNonGenericTcs : TaskCompletionSource
+                    {
+                        public DerivedNonGenericTcs()
+                            : base(TaskCreationOptions.RunContinuationsAsynchronously)
+                        {
+                        }
+                    }
+
+                    public sealed class TimerAndRaceSubject
+                    {
+                        private int _count;
+                        public bool TimerRunning { get; private set; }
+
+                        public async Task<int> RunTimerAsync()
+                        {
+                            var fired = 0;
+                            using var timer = new System.Timers.Timer(100.0);
+                            timer.AutoReset = true;
+                            timer.Elapsed += (_, _) => fired++;
+                            timer.Start();
+                            await Task.Delay(350);
+                            timer.Stop();
+                            return fired;
+                        }
+
+                        public Task<int[]> CompleteDerivedTcsWithWhenAllAsync()
+                        {
+                            var a = new DerivedTcs<int>("a");
+                            var b = new DerivedTcs<int>("b");
+                            var c = new DerivedNonGenericTcs();
+                            var whenAll = Task.WhenAll(a.Task, b.Task);
+                            a.TrySetResult(10);
+                            b.TrySetResult(20);
+                            c.TrySetResult();
+                            return whenAll;
+                        }
+
+                        public void StartOne()
+                        {
+                            if (Interlocked.Increment(ref _count) == 1)
+                            {
+                                TimerRunning = true;
+                            }
+                        }
+
+                        public void StopOne()
+                        {
+                            if (Interlocked.Decrement(ref _count) == 0)
+                            {
+                                TimerRunning = false;
+                            }
+                        }
+
+                        public int Count => Volatile.Read(ref _count);
+                    }
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "RedisPatternsLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var dllPath = Path.Combine(tempDir, "RedisPatternsLib.dll");
+            Assert.True(compilation.Emit(dllPath).Success);
+
+            var rewriter = new AssemblyRewriter();
+            var rewriteResult = rewriter.RewriteFile(
+                dllPath,
+                typeof(SimWorld).Assembly.Location,
+                new RewriteOptions { InjectPreemptionPoints = true });
+
+            Assert.False(rewriteResult.Skipped);
+            Assert.True(rewriteResult.RewrittenCallCount >= 7);
+            Assert.True(rewriteResult.InjectedPreemptionCount >= 4);
+
+            var alc = new AssemblyLoadContext($"RedisPatterns-{Guid.NewGuid():N}", isCollectible: true);
+            try
+            {
+                var asm = alc.LoadFromAssemblyPath(dllPath);
+                var subjectType = asm.GetType("RedisPatterns.TimerAndRaceSubject", throwOnError: true)!;
+                var runTimer = subjectType.GetMethod("RunTimerAsync")!;
+                var completeTcs = subjectType.GetMethod("CompleteDerivedTcsWithWhenAllAsync")!;
+                var startOne = subjectType.GetMethod("StartOne")!;
+                var stopOne = subjectType.GetMethod("StopOne")!;
+                var countProp = subjectType.GetProperty("Count")!;
+                var timerRunningProp = subjectType.GetProperty("TimerRunning")!;
+
+                // 1. Rewritten System.Timers.Timer + TaskCompletionSource<T> subclass run deterministically
+                var (fired, vals) = SimRunner.AssertDeterministic(
+                    seed: 77,
+                    runs: 3,
+                    scenario: async _ =>
+                    {
+                        var subject = Activator.CreateInstance(subjectType)!;
+                        var f = await (Task<int>)runTimer.Invoke(subject, null)!;
+                        var v = await (Task<int[]>)completeTcs.Invoke(subject, null)!;
+                        return (f, v[0] + v[1]);
+                    });
+                Assert.Equal(3, fired);
+                Assert.Equal(30, vals);
+
+                // 2. Post-Interlocked preemption catches the lost-start race deterministically
+                var ex = Assert.Throws<SimScheduleFailureException>(() =>
+                    SimRunner.ExploreSchedules(
+                        scenario: async _ =>
+                        {
+                            var subject = Activator.CreateInstance(subjectType)!;
+                            startOne.Invoke(subject, null);
+                            var tStop = SimSchedulerHooks.Run(() => stopOne.Invoke(subject, null));
+                            var tStart = SimSchedulerHooks.Run(() => startOne.Invoke(subject, null));
+                            await Task.WhenAll(tStop, tStart);
+                            Assert.Equal(1, (int)countProp.GetValue(subject)!);
+                            Assert.True((bool)timerRunningProp.GetValue(subject)!, "Lost-start race left TimerRunning=false");
+                        },
+                        options: new SimScheduleExplorationOptions { MaxPreemptions = 1, MaxSchedules = 40 }));
+                Assert.Contains("Lost-start race", ex.Message, StringComparison.Ordinal);
+            }
+            finally
+            {
+                alc.Unload();
+            }
         }
         finally
         {
