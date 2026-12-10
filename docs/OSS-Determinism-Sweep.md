@@ -2,6 +2,8 @@
 
 To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 9 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, and **Azure Service Bus .NET SDK**.
 
+> **Want to run this process on your own library?** See the step-by-step [[Maintainer DST Guide|Maintainer-DST-Guide]].
+
 ## Static Audit (`dotnet fl audit`)
 
 Zero-config source scans across **4,992 C# files** (0 crashes, ~270 files/sec):

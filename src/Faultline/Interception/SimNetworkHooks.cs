@@ -72,6 +72,26 @@ public static class SimNetworkHooks
         return new SimHttpClientHandler(world, SimContext.CurrentHost);
     }
 
+    public static IPAddress[] GetHostAddresses(string hostNameOrAddress)
+    {
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return Dns.GetHostAddresses(hostNameOrAddress);
+        }
+
+        return ResolveVirtualAddresses(world, hostNameOrAddress);
+    }
+
+    public static IPAddress[] GetHostAddresses(string hostNameOrAddress, AddressFamily family)
+    {
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return Dns.GetHostAddresses(hostNameOrAddress, family);
+        }
+
+        return FilterAddressesByFamily(ResolveVirtualAddresses(world, hostNameOrAddress), family);
+    }
+
     public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress)
         => GetHostAddressesAsync(hostNameOrAddress, CancellationToken.None);
 
@@ -92,17 +112,53 @@ public static class SimNetworkHooks
             return Dns.GetHostAddressesAsync(hostNameOrAddress, cancellationToken);
         }
 
+        try
+        {
+            return Task.FromResult(ResolveVirtualAddresses(world, hostNameOrAddress));
+        }
+        catch (SocketException ex)
+        {
+            return Task.FromException<IPAddress[]>(ex);
+        }
+    }
+
+    private static IPAddress[] ResolveVirtualAddresses(SimWorld world, string hostNameOrAddress)
+    {
         if (IPAddress.TryParse(hostNameOrAddress, out var parsed))
         {
-            return Task.FromResult<IPAddress[]>([parsed]);
+            return [parsed];
         }
 
         if (world.Hosts.TryGetValue(hostNameOrAddress, out var host))
         {
-            return Task.FromResult<IPAddress[]>([host.Address]);
+            return [host.Address];
         }
 
-        return Task.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        if (string.Equals(hostNameOrAddress, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return [SimContext.CurrentHost?.Address ?? IPAddress.Loopback];
+        }
+
+        throw new SocketException((int)SocketError.HostNotFound);
+    }
+
+    private static IPAddress[] FilterAddressesByFamily(IPAddress[] addresses, AddressFamily family)
+    {
+        if (family == AddressFamily.Unspecified)
+        {
+            return addresses;
+        }
+
+        var filtered = new List<IPAddress>(addresses.Length);
+        foreach (var address in addresses)
+        {
+            if (address.AddressFamily == family)
+            {
+                filtered.Add(address);
+            }
+        }
+
+        return [.. filtered];
     }
 
     public static Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress)

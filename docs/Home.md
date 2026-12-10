@@ -14,6 +14,8 @@ Faultline executes concurrent and distributed C# `async`/`await` code inside a *
 ## Documentation
 
 - [[Getting Started|Getting-Started]] — Run your first deterministic simulation.
+- [[Maintainer DST Guide|Maintainer-DST-Guide]] — Step-by-step playbook for OSS authors & maintainers to run zero-touch DST sweeps on their own libraries.
 - [[IL Rewriter|IL-Rewriter]] — How `Faultline.Rewriter` transparently intercepts BCL calls via `AsmResolver.DotNet`.
+- [[OSS Determinism Sweep|OSS-Determinism-Sweep]] — Real-world audit and DST bug-hunting case studies across major .NET libraries.
 - [[Faultline vs. Coyote|Faultline-vs-Coyote]] — How Faultline's deterministic simulation testing differs from Microsoft Coyote, and when to reach for Faultline instead.
 - [[Architecture|Architecture]] — Discrete-event loop, `SimTaskScheduler`, `SimSynchronizationContext`, and `AsyncLocal<SimHost>`.
