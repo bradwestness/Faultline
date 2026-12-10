@@ -47,6 +47,21 @@ public static class SimNetworkHooks
         return new HttpClient(new SimHttpMessageHandler(world, SimContext.CurrentHost), disposeHandler: true);
     }
 
+    public static HttpClient CreateHttpClient(HttpMessageHandler handler)
+        => CreateHttpClient(handler, disposeHandler: true);
+
+    public static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+
+        if (SimContext.CurrentEngine is null || handler is SimHttpMessageHandler or SimHttpClientHandler or SimDeterministicHttpMessageHandler)
+        {
+            return new HttpClient(handler, disposeHandler);
+        }
+
+        return new HttpClient(new SimDeterministicHttpMessageHandler(handler, disposeHandler), disposeHandler: true);
+    }
+
     public static HttpClientHandler CreateHttpClientHandler()
     {
         if (SimContext.CurrentEngine?.World is not { } world)
@@ -151,6 +166,60 @@ public static class SimNetworkHooks
             if (disposing)
             {
                 _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// Wraps an arbitrary <see cref="HttpMessageHandler"/> so its returned <see cref="Task{HttpResponseMessage}"/>
+    /// completes via <see cref="SimEngine.CompleteDeterministically"/>. Without this boundary, unrewritten BCL
+    /// <see cref="HttpClient.SendAsync"/> continuations using <c>ConfigureAwait(false)</c> refuse to inline while
+    /// <see cref="SynchronizationContext.Current"/> is set to Faultline's simulation context and escape onto the
+    /// real <see cref="ThreadPool"/>.
+    /// </summary>
+    private sealed class SimDeterministicHttpMessageHandler(HttpMessageHandler innerHandler, bool disposeInnerHandler) : HttpMessageHandler
+    {
+        private readonly HttpMessageInvoker _invoker = new(innerHandler, disposeInnerHandler);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (SimContext.CurrentEngine is null)
+            {
+                return _invoker.SendAsync(request, cancellationToken);
+            }
+
+            var tcs = new TaskCompletionSource<HttpResponseMessage>();
+            _ = ExecuteSendAsync(request, tcs, cancellationToken);
+            return tcs.Task;
+        }
+
+        private async Task ExecuteSendAsync(
+            HttpRequestMessage request,
+            TaskCompletionSource<HttpResponseMessage> tcs,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var response = await _invoker.SendAsync(request, cancellationToken);
+                SimEngine.CompleteDeterministically(() => tcs.TrySetResult(response));
+            }
+            catch (OperationCanceledException oce)
+            {
+                SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
+            }
+            catch (Exception ex)
+            {
+                SimEngine.CompleteDeterministically(() => tcs.TrySetException(ex));
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _invoker.Dispose();
             }
 
             base.Dispose(disposing);

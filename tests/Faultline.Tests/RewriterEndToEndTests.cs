@@ -386,4 +386,199 @@ public sealed class RewriterEndToEndTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Rewritten_CustomHttpMessageHandler_DoesNotEscapeToThreadPool()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-httpclient-handler-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string source = """
+                using System;
+                using System.Net;
+                using System.Net.Http;
+                using System.Threading;
+                using System.Threading.Tasks;
+
+                public sealed class CustomAsyncHandler : HttpMessageHandler
+                {
+                    public int DisposedCount { get; private set; }
+
+                    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(15), cancellationToken);
+                        if (request.RequestUri!.AbsolutePath == "/fail")
+                        {
+                            throw new HttpRequestException("simulated boom");
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("ok:" + DateTime.UtcNow.Ticks),
+                        };
+                    }
+
+                    protected override void Dispose(bool disposing)
+                    {
+                        if (disposing)
+                        {
+                            DisposedCount++;
+                        }
+
+                        base.Dispose(disposing);
+                    }
+                }
+
+                public static class HttpClientHandlerCaller
+                {
+                    public static async Task<string> CallAsync(CustomAsyncHandler handler, bool disposeHandler, string path, CancellationToken ct)
+                    {
+                        using var client = disposeHandler
+                            ? new HttpClient(handler)
+                            : new HttpClient(handler, disposeHandler: false);
+                        using var resp = await client.GetAsync("https://example.test" + path, ct);
+                        return await resp.Content.ReadAsStringAsync(ct);
+                    }
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "CustomHttpHandlerLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var dllPath = Path.Combine(tempDir, "CustomHttpHandlerLib.dll");
+            Assert.True(compilation.Emit(dllPath).Success);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            var rewriter = new AssemblyRewriter();
+            var result = rewriter.RewriteFile(dllPath, faultlinePath);
+            Assert.True(result.RewrittenCallCount >= 4);
+
+            var alc = new System.Runtime.Loader.AssemblyLoadContext("CustomHttpHandlerAlc", isCollectible: true);
+            try
+            {
+                var asm = alc.LoadFromAssemblyPath(dllPath);
+                var handlerType = asm.GetType("CustomAsyncHandler")!;
+                var callMethod = asm.GetType("HttpClientHandlerCaller")!.GetMethod("CallAsync")!;
+
+                // 1) Inside simulation: deterministic completion, no ThreadPool escape, honors disposeHandler=false and true.
+                var body = Faultline.Testing.SimRunner.AssertDeterministic(
+                    seed: 7,
+                    runs: 3,
+                    scenario: async _ =>
+                    {
+                        var handler = Activator.CreateInstance(handlerType)!;
+                        var r1 = await (Task<string>)callMethod.Invoke(null, [handler, false, "/ok", CancellationToken.None])!;
+                        Assert.Equal(0, (int)handlerType.GetProperty("DisposedCount")!.GetValue(handler)!);
+
+                        using var cts = Faultline.Interception.SimTimeHooks.CreateCancellationTokenSource(TimeSpan.FromMilliseconds(5));
+                        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                            () => (Task<string>)callMethod.Invoke(null, [handler, false, "/slow", cts.Token])!);
+
+                        await Assert.ThrowsAsync<HttpRequestException>(
+                            () => (Task<string>)callMethod.Invoke(null, [handler, true, "/fail", CancellationToken.None])!);
+                        Assert.Equal(1, (int)handlerType.GetProperty("DisposedCount")!.GetValue(handler)!);
+                        return r1;
+                    });
+
+                Assert.StartsWith("ok:", body, StringComparison.Ordinal);
+
+                // 2) Outside simulation: falls back directly to real HttpClient(handler, disposeHandler).
+                var outsideHandler = Activator.CreateInstance(handlerType)!;
+                var outsideResult = await (Task<string>)callMethod.Invoke(null, [outsideHandler, true, "/ok", CancellationToken.None])!;
+                Assert.StartsWith("ok:", outsideResult, StringComparison.Ordinal);
+                Assert.Equal(1, (int)handlerType.GetProperty("DisposedCount")!.GetValue(outsideHandler)!);
+            }
+            finally
+            {
+                alc.Unload();
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rewriter_ExcludeTypes_SkipsRewritingAndPreemptionForMatchingTypes()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-exclude-types-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string source = """
+                using System;
+                using System.Threading;
+                using System.Threading.Tasks;
+
+                namespace Vendor.Monitoring
+                {
+                    public sealed class BackgroundMonitor
+                    {
+                        public static Task RunAsync() => Task.Run(() => { _ = DateTime.UtcNow; });
+                    }
+                }
+
+                namespace Vendor.Core
+                {
+                    public sealed class Worker<T>
+                    {
+                        private int _count;
+                        public DateTime Touch()
+                        {
+                            Interlocked.Increment(ref _count);
+                            return DateTime.UtcNow;
+                        }
+                    }
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                "ExcludeTypesLib",
+                [CSharpSyntaxTree.ParseText(source)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var dllPath = Path.Combine(tempDir, "ExcludeTypesLib.dll");
+            Assert.True(compilation.Emit(dllPath).Success);
+
+            var faultlinePath = typeof(SimWorld).Assembly.Location;
+            using var cliOut = new StringWriter();
+            using var cliErr = new StringWriter();
+            var exitCode = RewriterCli.Run(
+                [
+                    "--faultline", faultlinePath,
+                    "--file", dllPath,
+                    "--preempt",
+                    "--exclude-types", "BackgroundMonitor",
+                ],
+                cliOut,
+                cliErr);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, cliErr.ToString());
+            // Only Worker<T>.Touch() should be rewritten (1 DateTime.UtcNow + 1 Interlocked preemption); BackgroundMonitor is skipped.
+            Assert.Contains("Rewrote 1 call(s), injected 1 preemption point(s)", cliOut.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

@@ -120,6 +120,86 @@ public static class SimRandomHooks
         return RandomNumberGenerator.GetBytes(count);
     }
 
+    public static void GetCryptoBytes(RandomNumberGenerator generator, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (GetActiveRandom() is { } rng)
+        {
+            rng.NextBytes(data);
+            return;
+        }
+
+        generator.GetBytes(data);
+    }
+
+    public static void GetCryptoBytes(RandomNumberGenerator generator, byte[] data, int offset, int count)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (GetActiveRandom() is { } rng)
+        {
+            rng.NextBytes(data.AsSpan(offset, count));
+            return;
+        }
+
+        generator.GetBytes(data, offset, count);
+    }
+
+    public static void GetCryptoBytes(RandomNumberGenerator generator, Span<byte> data)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+
+        if (GetActiveRandom() is { } rng)
+        {
+            rng.NextBytes(data);
+            return;
+        }
+
+        generator.GetBytes(data);
+    }
+
+    public static void GetNonZeroCryptoBytes(RandomNumberGenerator generator, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (GetActiveRandom() is { } rng)
+        {
+            FillNonZeroBytes(rng, data);
+            return;
+        }
+
+        generator.GetNonZeroBytes(data);
+    }
+
+    public static void GetNonZeroCryptoBytes(RandomNumberGenerator generator, Span<byte> data)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+
+        if (GetActiveRandom() is { } rng)
+        {
+            FillNonZeroBytes(rng, data);
+            return;
+        }
+
+        generator.GetNonZeroBytes(data);
+    }
+
+    private static void FillNonZeroBytes(SimRandom rng, Span<byte> data)
+    {
+        rng.NextBytes(data);
+        for (var i = 0; i < data.Length; i++)
+        {
+            if (data[i] == 0)
+            {
+                data[i] = (byte)rng.NextInt(1, 256);
+            }
+        }
+    }
+
     private static SimRandom? GetActiveRandom()
         => SimContext.CurrentHost?.Random ?? SimContext.CurrentEngine?.Random;
 

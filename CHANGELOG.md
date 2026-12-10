@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Deterministic `HttpClient(HttpMessageHandler)` & `HttpClient(HttpMessageHandler, bool)` Interception (`SimNetworkHooks`):** Intercepts both handler-accepting `HttpClient` constructors and wraps custom `HttpMessageHandler` instances in `SimDeterministicHttpMessageHandler` while simulating (completing via `SimEngine.CompleteDeterministically`). Prevents unrewritten BCL `HttpClient.SendAsync` `ConfigureAwait(false)` continuations from escaping to the real `ThreadPool` and deadlocking `SimWorld` (discovered during the Azure Cosmos DB .NET SDK sweep).
+- **Instance `RandomNumberGenerator` Interception (`SimRandomHooks`):** Added `VirtualInstanceCall` rules for `RandomNumberGenerator.GetBytes(byte[])`, `GetBytes(byte[], int, int)`, `GetBytes(Span<byte>)`, `GetNonZeroBytes(byte[])`, and `GetNonZeroBytes(Span<byte>)` for `netstandard2.0` libraries.
+- **Type Exclusion Filter (`FaultlineExcludeTypes` / `--exclude-types`):** Added `RewriteOptions.ExcludeTypes`, CLI `--exclude-types`, and MSBuild `<FaultlineExcludeTypes>` to skip rewriting and preemption injection for ambient background monitors that block on `Thread.Sleep` inside `Task.Run` (such as `Microsoft.Azure.Cosmos.Direct`'s `SystemUsageMonitor`).
+- **Expanded Synchronous Preemption Targets (`PreemptionInjector`):** Added `Sim.Yield()` injection before `System.Collections.Concurrent` (`ConcurrentDictionary`, `ConcurrentQueue`, `ConcurrentStack`, `ConcurrentBag`) and `ReaderWriterLockSlim` acquisition calls (outside lock-protected regions) and stripped generic arity suffixes (`` `N ``) in `PreemptionTypes` / `ExcludeTypes` matching so filters like `AsyncCacheNonBlocking` match `AsyncCacheNonBlocking<TKey, TValue>`.
+
 ## [1.6.2] - 2026-12-05
 
 ### Added

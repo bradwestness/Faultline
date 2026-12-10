@@ -73,6 +73,11 @@ public sealed class AssemblyRewriter
         var modified = false;
         foreach (var type in module.GetAllTypes())
         {
+            if (options is { ExcludeTypes.Count: > 0 } && PreemptionInjector.MatchesAnyFilter(type, options.ExcludeTypes))
+            {
+                continue;
+            }
+
             var injectPreemptions = preemptionHooks is not null && options is not null && PreemptionInjector.ShouldInjectInType(type, options);
             foreach (var method in type.Methods)
             {
