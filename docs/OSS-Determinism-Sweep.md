@@ -1,12 +1,12 @@
 # OSS Determinism Sweep
 
-To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 12 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, **Azure Service Bus .NET SDK**, **Npgsql**, **StackExchange.Redis**, and **Microsoft.Azure.StackExchangeRedis**.
+To evaluate speed, precision, and real-world coverage of `Faultline.Analyzers` (`FL0001`–`FL0007`), `Faultline.Tool` (`dotnet fl audit`), and `Faultline.Rewriter`, we ran static audits across 13 OSS .NET repositories and full end-to-end deterministic simulation testing (DST) against unmodified binaries of **FusionCache**, **Azure Cosmos DB .NET SDK**, **Confluent Kafka .NET SDK**, **Azure Service Bus .NET SDK**, **Npgsql**, **StackExchange.Redis**, **Microsoft.Azure.StackExchangeRedis**, and **Microsoft.Data.SqlClient**.
 
 > **Want to run this process on your own library?** See the step-by-step [[Maintainer DST Guide|Maintainer-DST-Guide]].
 
 ## Static Audit (`dotnet fl audit`)
 
-Zero-config source scans across **5,645 C# files** (0 crashes, ~270 files/sec):
+Zero-config source scans across **6,045 C# files** (0 crashes, ~270 files/sec):
 
 | Repository | Scope | Files | Warnings (`FL0001`–`FL0004`, `FL0006`) | Info (`FL0005`, `FL0007`) | Total |
 |---|---|---:|---:|---:|---:|
@@ -22,7 +22,8 @@ Zero-config source scans across **5,645 C# files** (0 crashes, ~270 files/sec):
 | **Npgsql** (`npgsql/npgsql`) | `src/Npgsql/` | 299 | 1 | 666 | **667** |
 | **StackExchange.Redis** (`StackExchange/StackExchange.Redis`) | `src/StackExchange.Redis/` | 345 | 5 | 45 | **50** |
 | **Microsoft.Azure.StackExchangeRedis** (`Azure/Microsoft.Azure.StackExchangeRedis`) | `src/` | 9 | 0 | 22 | **22** |
-| **Total** | | **5,645** | **1,017** | **1,597** | **2,614** |
+| **Microsoft.Data.SqlClient** (`dotnet/SqlClient`) | `src/Microsoft.Data.SqlClient/src/` | 400 | 21 | 91 | **112** |
+| **Total** | | **6,045** | **1,038** | **1,688** | **2,726** |
 
 - **High signal on hard escapes:** Warnings flag genuine OS/native boundaries (e.g., `librdkafka` P/Invokes in `Confluent.Kafka`, OS file-locking P/Invokes in `LiteDB`, `Thread.Sleep` in `Cosmos` `SystemUsageMonitor`).
 - **Zero build breaks on `Info` rules:** `FL0005` (`unsafe`) and `FL0007` (`ConfigureAwait(false)`, auto-virtualized in rewritten assemblies) default to `Info`.
@@ -128,3 +129,22 @@ Rewrote unmodified `StackExchange.Redis.dll` (`172` intercepted BCL sites + `Tas
 | `PhysicalConnection.OnBridgeHeartbeat()` handshake timeout & `TaskExtensions.TimeoutAfter` | Ferrous `FE0505` / `FE0419` + unit repro (`718 ms`) | `OnBridgeHeartbeat()` invokes `Shutdown(UnableToConnect)` while holding `lock (_writtenAwaitingResponse)`, creating an AB-BA lock-order cycle with `QuitAllServers()` (`lock (servers)`); `TimeoutAfter` leaks its `CancellationTokenSource` on every call. ([Issue #3453](https://github.com/seredis/StackExchange.Redis/issues/3453) · [PR #3454](https://github.com/seredis/StackExchange.Redis/pull/3454)) |
 
 **Faultline improvements driven (`v1.9.0`):** Added transparent `System.Timers.Timer` interception (`SimTimersTimerHooks`), `TaskCompletionSource` / `TaskCompletionSource<T>` subclass base-constructor sanitization (`TaskCompletionSourceSubclassSanitizer`), a strictly positive monotonic epoch in `SimClock.GetTimestamp()` for `ValueStopwatch` parity, and post-`Interlocked` preemption points (with `tail.` prefix stripping) in `PreemptionInjector`.
+
+---
+
+## Live DST Case Study 7: Microsoft.Data.SqlClient (`dotnet/SqlClient`)
+
+Rewrote unmodified `Microsoft.Data.SqlClient.dll` (`312` intercepted BCL sites including `TimeProvider`, `ITimer`, `Task.Yield`, `SemaphoreSlim`, and `CancellationTokenSource`) with `--preempt`. Adversarial DST probes (`SimRunner.Replay`, `ExploreSchedules`, and `SweepCancellation`) combined with Ferrous static analysis surfaced **8 distinct upstream bugs**, each filed with a minimal repro and a surgical PR with regression tests:
+
+| Scenario | Mode / Detection | Finding & Upstream Tracking |
+|---|---|---|
+| `ConcurrentQueueSemaphore.WaitAsync(ct)` cancellation under contention | `Replay` / `SweepCancellation` | `_semaphore.WaitAsync()` omits `cancellationToken` and passes it only to `.ContinueWith(...)`; canceling a waiter hangs its `Task` forever, leaks a permit, and strands the next live waiter in FIFO order. ([Issue #5234](https://github.com/dotnet/SqlClient/issues/5234) · [PR #5235](https://github.com/dotnet/SqlClient/pull/5235)) |
+| `BlockingPeriodErrorState` `ExitCallback` race & post-`Dispose()` `Enter()` | `ExploreSchedules` + virtual `ITimer` | Stale `ExitCallback` from a superseded timer wipes a newer blocking period and disposes the new timer; `Enter()` after `Dispose()` arms and leaks a new periodic `ITimer`. ([Issue #5236](https://github.com/dotnet/SqlClient/issues/5236) · [PR #5237](https://github.com/dotnet/SqlClient/pull/5237)) |
+| `ChannelDbConnectionPool.RunWarmupLoopAsync` vs concurrent `Clear()` | `ExploreSchedules` + `EventListener` | `Clear()` / `RemoveConnection()` calling `RequestWarmup()` between loop exit and `Interlocked.Exchange(ref _warmupLoopRunning, 0)` loses the wakeup and strands the pool below `MinPoolSize`. ([Issue #5238](https://github.com/dotnet/SqlClient/issues/5238) · [PR #5239](https://github.com/dotnet/SqlClient/pull/5239)) |
+| `SqlConnectionFactory.TryGetConnection` non-pooled `Connect Timeout` | DST + Ferrous `FE0419` | `ConnectionTimeout * 1000` overflows `int` for timeouts `> 2,147,483`, throwing `ArgumentOutOfRangeException` and leaking the `CancellationTokenSource`; `CancelAfter` also raced with fast completion disposing the CTS. ([Issue #5240](https://github.com/dotnet/SqlClient/issues/5240) · [PR #5241](https://github.com/dotnet/SqlClient/pull/5241)) |
+| `SslOverTdsStream.WriteAsync` flush cancellation | Ferrous `FE0506` + unit test | `_stream.FlushAsync()` dropped the caller's `CancellationToken`. ([Issue #5242](https://github.com/dotnet/SqlClient/issues/5242) · [PR #5243](https://github.com/dotnet/SqlClient/pull/5243)) |
+| `AzureAttestationEnclaveProvider` validation retry loop | `Replay` (virtual `Task.Delay`) | Both sync and async verification paths slept `_signingKeyRetryDelay` (default 3s) *before* checking `if (forceRefreshSigningKeys) throw`, doubling failure latency on terminal failures. ([Issue #5244](https://github.com/dotnet/SqlClient/issues/5244) · [PR #5245](https://github.com/dotnet/SqlClient/pull/5245)) |
+| `SqlRetryIntervalEnumerators.Clone()` concurrent jitter | `Replay` + reflection probe | `MemberwiseClone()` shared a single non-thread-safe `System.Random` instance across all pooled retry clones. ([Issue #5246](https://github.com/dotnet/SqlClient/issues/5246) · [PR #5247](https://github.com/dotnet/SqlClient/pull/5247)) |
+| `SniCommon.ValidateSslServerCertificate` & `VirtualSecureModeEnclaveProviderBase` | Ferrous `FE0419` + `EventListener` | Duplicate `{0}` placeholder logged `connectionId` as `targetServerName` and dropped `policyErrors`; two `X509Chain` instances were never disposed. ([Issue #5248](https://github.com/dotnet/SqlClient/issues/5248) · [PR #5249](https://github.com/dotnet/SqlClient/pull/5249)) |
+
+**Faultline improvements driven (`v1.9.1`):** Added deterministic `Task.Yield()` interception (`SimContinuationHooks.Yield()`) that restores the active host `SimSynchronizationContext` before yielding, preventing `await Task.Yield()` (such as `ChannelDbConnectionPool.RunWarmupLoopAsync`) from escaping to the real `ThreadPool` when `SynchronizationContext.Current` is null.
