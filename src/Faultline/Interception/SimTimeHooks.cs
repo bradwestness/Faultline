@@ -103,6 +103,12 @@ public static class SimTimeHooks
         return ResolveTimeProvider(timeProvider).GetTimestamp();
     }
 
+    public static long GetTimestampFrequency(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        return ResolveTimeProvider(timeProvider).TimestampFrequency;
+    }
+
     public static TimeSpan GetElapsedTime(TimeProvider timeProvider, long startingTimestamp)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);

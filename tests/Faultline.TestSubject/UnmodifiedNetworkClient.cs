@@ -86,4 +86,39 @@ public static class UnmodifiedNetworkClient
         await Task.Yield();
         return Environment.CurrentManagedThreadId;
     }
+
+    public static async Task<(int StateContinuation, int FactoryResult, int AsyncEnumSum, long Frequency, int RngInt, string Hex, string HostName, string SyncFileText)> ExerciseTier1AndTier2Async()
+    {
+        var stateContinuation = await Task.FromResult(10)
+            .ContinueWith(static (t, s) => t.Result + (int)s!, 32, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+
+        var typedFactory = new TaskFactory<int>();
+        var factoryResult = await typedFactory.StartNew(static s => (int)s! * 2, 21);
+
+        var sum = 0;
+        await foreach (var item in GenerateNumbersAsync().WithCancellation(CancellationToken.None).ConfigureAwait(false))
+        {
+            sum += item;
+        }
+
+        var cachedProvider = TimeProvider.System;
+        var frequency = cachedProvider.TimestampFrequency;
+        var rngInt = RandomNumberGenerator.GetInt32(10, 1000);
+        var hex = RandomNumberGenerator.GetHexString(8, lowercase: true);
+        var hostName = Dns.GetHostName();
+
+        Directory.CreateDirectory("tier2-dir");
+        File.WriteAllText("tier2-dir/data.txt", "hello-tier2");
+        var syncText = File.ReadAllText("tier2-dir/data.txt");
+
+        return (stateContinuation, factoryResult, sum, frequency, rngInt, hex, hostName, syncText);
+    }
+
+    private static async IAsyncEnumerable<int> GenerateNumbersAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(false);
+        yield return 1;
+        await Task.Delay(TimeSpan.FromMilliseconds(5)).ConfigureAwait(false);
+        yield return 2;
+    }
 }

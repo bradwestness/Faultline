@@ -762,4 +762,33 @@ public sealed class RewriterEndToEndTests
         // Outside simulation, SimContinuationHooks.Yield() transparently falls back to Task.Yield().
         await SimContinuationHooks.Yield();
     }
+
+    [Fact]
+    public void RewrittenTier1AndTier2BclApis_AreDeterministicAcrossReplays()
+    {
+        var result = SimRunner.AssertDeterministic(
+            seed: 99,
+            runs: 3,
+            scenario: async sim =>
+            {
+                (int StateContinuation, int FactoryResult, int AsyncEnumSum, long Frequency, int RngInt, string Hex, string HostName, string SyncFileText) output = default;
+                var done = new TaskCompletionSource();
+                sim.AddHost("app-node", async _ =>
+                {
+                    output = await UnmodifiedNetworkClient.ExerciseTier1AndTier2Async();
+                    done.TrySetResult();
+                });
+                await done.Task;
+                return output;
+            });
+
+        Assert.Equal(42, result.StateContinuation);
+        Assert.Equal(42, result.FactoryResult);
+        Assert.Equal(3, result.AsyncEnumSum);
+        Assert.Equal(TimeSpan.TicksPerSecond, result.Frequency);
+        Assert.InRange(result.RngInt, 10, 999);
+        Assert.Equal(8, result.Hex.Length);
+        Assert.Equal("app-node", result.HostName);
+        Assert.Equal("hello-tier2", result.SyncFileText);
+    }
 }

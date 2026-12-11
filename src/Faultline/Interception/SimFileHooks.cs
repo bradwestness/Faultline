@@ -57,6 +57,16 @@ public static class SimFileHooks
         return File.WriteAllTextAsync(path, contents, encoding, cancellationToken);
     }
 
+    public static Task WriteAllTextAsync(string path, ReadOnlyMemory<char> contents, CancellationToken cancellationToken)
+        => SimContext.CurrentHost is not null
+            ? WriteAllTextAsync(path, contents.ToString(), cancellationToken)
+            : File.WriteAllTextAsync(path, contents, cancellationToken);
+
+    public static Task WriteAllTextAsync(string path, ReadOnlyMemory<char> contents, Encoding encoding, CancellationToken cancellationToken)
+        => SimContext.CurrentHost is not null
+            ? WriteAllTextAsync(path, contents.ToString(), encoding, cancellationToken)
+            : File.WriteAllTextAsync(path, contents, encoding, cancellationToken);
+
     public static Task<string[]> ReadAllLinesAsync(string path, CancellationToken cancellationToken)
         => ReadAllLinesAsync(path, Encoding.UTF8, cancellationToken);
 
@@ -110,6 +120,16 @@ public static class SimFileHooks
         await File.AppendAllTextAsync(path, contents, encoding, cancellationToken);
     }
 
+    public static Task AppendAllTextAsync(string path, ReadOnlyMemory<char> contents, CancellationToken cancellationToken)
+        => SimContext.CurrentHost is not null
+            ? AppendAllTextAsync(path, contents.ToString(), cancellationToken)
+            : File.AppendAllTextAsync(path, contents, cancellationToken);
+
+    public static Task AppendAllTextAsync(string path, ReadOnlyMemory<char> contents, Encoding encoding, CancellationToken cancellationToken)
+        => SimContext.CurrentHost is not null
+            ? AppendAllTextAsync(path, contents.ToString(), encoding, cancellationToken)
+            : File.AppendAllTextAsync(path, contents, encoding, cancellationToken);
+
     public static Task AppendAllLinesAsync(string path, IEnumerable<string> contents, CancellationToken cancellationToken)
         => AppendAllLinesAsync(path, contents, Encoding.UTF8, cancellationToken);
 
@@ -154,6 +174,9 @@ public static class SimFileHooks
     public static FileStream Open(string path, FileMode mode, FileAccess access, FileShare share)
         => CreateFileStream(path, mode, access, share);
 
+    public static FileStream Open(string path, FileStreamOptions options)
+        => CreateFileStream(path, options);
+
     public static FileStream OpenRead(string path)
         => CreateFileStream(path, FileMode.Open, FileAccess.Read);
 
@@ -162,6 +185,12 @@ public static class SimFileHooks
 
     public static FileStream Create(string path)
         => CreateFileStream(path, FileMode.Create, FileAccess.ReadWrite);
+
+    public static FileStream Create(string path, int bufferSize)
+        => CreateFileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize);
+
+    public static FileStream Create(string path, int bufferSize, FileOptions options)
+        => CreateFileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None, bufferSize, options);
 
     public static FileStream CreateFileStream(string path, FileMode mode)
         => SimContext.CurrentHost is { } host
@@ -201,7 +230,7 @@ public static class SimFileHooks
             : new FileStream(path, options);
     }
 
-    private static string[] SplitLines(string text)
+    internal static string[] SplitLines(string text)
     {
         var lines = new List<string>();
         using var reader = new StringReader(text);
@@ -213,7 +242,7 @@ public static class SimFileHooks
         return [.. lines];
     }
 
-    private static string JoinLines(IEnumerable<string> contents)
+    internal static string JoinLines(IEnumerable<string> contents)
     {
         var sb = new StringBuilder();
         foreach (var line in contents)

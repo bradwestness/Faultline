@@ -50,6 +50,7 @@ public sealed class SimFileSystem
     private readonly SimEngine _engine;
     private readonly SimHost _host;
     private readonly Dictionary<string, VirtualFile> _files = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _directories = new(StringComparer.Ordinal);
 
     internal SimFileSystem(SimEngine engine, SimHost host)
     {
@@ -111,6 +112,107 @@ public sealed class SimFileSystem
             file.HasUnflushedChanges = false;
             _engine.RecordTrace(_host.Name, "fs", $"fsync {key}");
         }
+    }
+
+    internal void DeleteSync(string path)
+    {
+        _host.ThrowIfStaleContext();
+        var key = NormalizePath(path);
+        if (_files.TryGetValue(key, out var file))
+        {
+            file.DurableBytes = null;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+            _engine.RecordTrace(_host.Name, "fs", $"delete+fsync {key}");
+        }
+    }
+
+    internal void CreateDirectorySync(string path)
+    {
+        _host.ThrowIfStaleContext();
+        var normalized = NormalizeDirectoryPath(path);
+        if (normalized.Length > 0)
+        {
+            _directories.Add(normalized);
+        }
+    }
+
+    internal bool DirectoryExistsSync(string? path)
+    {
+        _host.ThrowIfStaleContext();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var normalized = NormalizeDirectoryPath(path);
+        if (normalized.Length == 0 || _directories.Contains(normalized))
+        {
+            return true;
+        }
+
+        var prefix = normalized + "/";
+        return _files.Any(kvp => kvp.Value.VisibleBytes is not null && kvp.Key.StartsWith(prefix, StringComparison.Ordinal))
+            || _directories.Any(d => d.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
+    internal void DeleteDirectorySync(string path, bool recursive)
+    {
+        _host.ThrowIfStaleContext();
+        var normalized = NormalizeDirectoryPath(path);
+        var prefix = normalized.Length == 0 ? string.Empty : normalized + "/";
+        var matchingFiles = _files
+            .Where(kvp => kvp.Value.VisibleBytes is not null && kvp.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        if (!recursive && matchingFiles.Count > 0)
+        {
+            throw new IOException($"Simulated directory '{path}' is not empty.");
+        }
+
+        foreach (var fileKey in matchingFiles)
+        {
+            var file = _files[fileKey];
+            file.DurableBytes = null;
+            file.BufferedBytes = null;
+            file.HasUnflushedChanges = false;
+        }
+
+        _directories.Remove(normalized);
+        if (recursive && prefix.Length > 0)
+        {
+            _directories.RemoveWhere(d => d.StartsWith(prefix, StringComparison.Ordinal));
+        }
+    }
+
+    internal string[] ListDirectoryFilesSync(string path, Func<string, bool> predicate, SearchOption searchOption)
+    {
+        _host.ThrowIfStaleContext();
+        var normalized = NormalizeDirectoryPath(path);
+        var prefix = normalized.Length == 0 ? string.Empty : normalized + "/";
+        var results = new List<string>();
+        foreach (var (key, file) in _files)
+        {
+            if (file.VisibleBytes is null || !key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var relative = key[prefix.Length..];
+            if (searchOption == SearchOption.TopDirectoryOnly && relative.Contains('/', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (predicate(Path.GetFileName(relative)))
+            {
+                results.Add(key);
+            }
+        }
+
+        results.Sort(StringComparer.Ordinal);
+        return [.. results];
     }
 
     internal Task DelayDiskOperationAsync(CancellationToken cancellationToken)
@@ -362,4 +464,7 @@ public sealed class SimFileSystem
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return path.Replace('\\', '/').TrimStart('/');
     }
+
+    private static string NormalizeDirectoryPath(string path)
+        => path.Replace('\\', '/').Trim('/');
 }

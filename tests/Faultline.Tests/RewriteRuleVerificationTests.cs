@@ -132,6 +132,97 @@ public sealed class RewriteRuleVerificationTests
         Assert.True(missing.Count == 0, "Uncovered public BCL overloads detected:\n" + string.Join("\n", missing));
     }
 
+    [Fact]
+    public void AllInterceptedBclMethods_HaveCompleteOverloadCoverageOrExplicitExclusion()
+    {
+        var bclTypes = LoadBclTypeDefinitions();
+        var ruleSet = DefaultRewriteRules.All
+            .Append(DefaultRewriteRules.SeededRandomRule)
+            .Select(r => BuildCoverageKey(r.SourceType, r.SourceMethod, r.SourceParameterTypes, r.IsConstructor))
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Overloads intentionally excluded from automatic rewriting, with rationale.
+        // Any newly added .NET overload or partial rule family not listed here fails CI immediately.
+        var intentionalExclusions = new HashSet<string>(StringComparer.Ordinal)
+        {
+            // Timerless CTS has no wall-clock timer until CancelAfter(...) (which IS intercepted).
+            "System.Threading.CancellationTokenSource|.ctor||True",
+            // Default/state TCS uses TaskCreationOptions.None (no RunContinuationsAsynchronously flag).
+            "System.Threading.Tasks.TaskCompletionSource|.ctor||True",
+            "System.Threading.Tasks.TaskCompletionSource|.ctor|System.Object|True",
+            "System.Threading.Tasks.TaskCompletionSource`1|.ctor||True",
+            "System.Threading.Tasks.TaskCompletionSource`1|.ctor|System.Object|True",
+            // Native OS handle / SocketInformation interop cannot be virtualized in-memory.
+            "System.IO.FileStream|.ctor|System.IntPtr|System.IO.FileAccess|True",
+            "System.IO.FileStream|.ctor|System.IntPtr|System.IO.FileAccess|System.Boolean|True",
+            "System.IO.FileStream|.ctor|System.IntPtr|System.IO.FileAccess|System.Boolean|System.Int32|True",
+            "System.IO.FileStream|.ctor|System.IntPtr|System.IO.FileAccess|System.Boolean|System.Int32|System.Boolean|True",
+            "System.IO.FileStream|.ctor|Microsoft.Win32.SafeHandles.SafeFileHandle|System.IO.FileAccess|True",
+            "System.IO.FileStream|.ctor|Microsoft.Win32.SafeHandles.SafeFileHandle|System.IO.FileAccess|System.Int32|True",
+            "System.IO.FileStream|.ctor|Microsoft.Win32.SafeHandles.SafeFileHandle|System.IO.FileAccess|System.Int32|System.Boolean|True",
+            "System.Net.Sockets.Socket|.ctor|System.Net.Sockets.SafeSocketHandle|True",
+            "System.Net.Sockets.Socket|.ctor|System.Net.Sockets.SocketInformation|True",
+            // Low-level IOCP SocketAsyncEventArgs / accept-into-existing-socket overloads.
+            "System.Net.Sockets.Socket|AcceptAsync|System.Net.Sockets.SocketAsyncEventArgs|False",
+            "System.Net.Sockets.Socket|AcceptAsync|System.Net.Sockets.Socket|False",
+            "System.Net.Sockets.Socket|AcceptAsync|System.Net.Sockets.Socket|System.Threading.CancellationToken|False",
+            "System.Net.Sockets.Socket|ConnectAsync|System.Net.Sockets.SocketType|System.Net.Sockets.ProtocolType|System.Net.Sockets.SocketAsyncEventArgs|System.Net.Sockets.ConnectAlgorithm|False",
+            "System.Net.Sockets.Socket|ConnectAsync|System.Net.Sockets.SocketAsyncEventArgs|False",
+            "System.Net.Sockets.Socket|ConnectAsync|System.Net.Sockets.SocketType|System.Net.Sockets.ProtocolType|System.Net.Sockets.SocketAsyncEventArgs|False",
+            "System.Net.Sockets.Socket|SendAsync|System.Net.Sockets.SocketAsyncEventArgs|False",
+            "System.Net.Sockets.Socket|ReceiveAsync|System.Net.Sockets.SocketAsyncEventArgs|False",
+            // Synchronous ReadOnlySpan/Memory/EnumerationOptions/UnixFileMode/String[]/ReadOnlySpan<char> overloads.
+            "System.IO.File|WriteAllBytes|System.String|System.ReadOnlySpan`1<System.Byte>|False",
+            "System.IO.File|WriteAllText|System.String|System.ReadOnlySpan`1<System.Char>|False",
+            "System.IO.File|WriteAllText|System.String|System.ReadOnlySpan`1<System.Char>|System.Text.Encoding|False",
+            "System.IO.File|WriteAllLines|System.String|System.String[]|False",
+            "System.IO.File|WriteAllLines|System.String|System.String[]|System.Text.Encoding|False",
+            "System.IO.Directory|CreateDirectory|System.String|System.IO.UnixFileMode|False",
+            "System.IO.Directory|GetFiles|System.String|System.String|System.IO.EnumerationOptions|False",
+            "System.IO.Directory|EnumerateFiles|System.String|System.String|System.IO.EnumerationOptions|False",
+            // Dns IPAddress+AddressFamily overloads added in newer TFMs.
+            "System.Net.Dns|GetHostEntry|System.String|System.Net.Sockets.AddressFamily|False",
+        };
+
+        var pairs = DefaultRewriteRules.All
+            .Append(DefaultRewriteRules.SeededRandomRule)
+            .Select(r => (r.SourceType, r.SourceMethod, r.IsConstructor))
+            .Distinct()
+            .OrderBy(p => p.SourceType, StringComparer.Ordinal)
+            .ThenBy(p => p.SourceMethod, StringComparer.Ordinal);
+
+        var missing = new List<string>();
+        var staleExclusions = new List<string>();
+        foreach (var (typeName, methodName, isCtor) in pairs)
+        {
+            Assert.True(bclTypes.TryGetValue(typeName, out var typeDef), $"BCL type '{typeName}' not found.");
+            foreach (var method in typeDef.Methods.Where(m => m.IsPublic && m.IsConstructor == isCtor && m.Name == methodName && m.Signature is not null))
+            {
+                var paramTypes = method.Signature!.ParameterTypes
+                    .Select(DefaultRewriteRules.FormatTypeSignature)
+                    .ToImmutableArray();
+                var key = BuildCoverageKey(typeName, methodName, paramTypes, isCtor);
+                if (ruleSet.Contains(key))
+                {
+                    if (intentionalExclusions.Contains(key))
+                    {
+                        staleExclusions.Add(key);
+                    }
+
+                    continue;
+                }
+
+                if (!intentionalExclusions.Contains(key))
+                {
+                    missing.Add($"{key}  =>  {typeName}.{methodName}({string.Join(", ", paramTypes)})");
+                }
+            }
+        }
+
+        Assert.True(staleExclusions.Count == 0, "Stale entries in intentionalExclusions (now covered):\n" + string.Join("\n", staleExclusions));
+        Assert.True(missing.Count == 0, "Uncovered public BCL overloads detected on intercepted methods:\n" + string.Join("\n", missing));
+    }
+
     private static string BuildCoverageKey(string typeName, string methodName, ImmutableArray<string> paramTypes, bool isConstructor)
         => $"{typeName}|{methodName}|{string.Join("|", paramTypes)}|{isConstructor}";
 

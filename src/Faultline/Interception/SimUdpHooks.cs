@@ -235,12 +235,48 @@ public static class SimUdpHooks
         state.EnsureBound().JoinMulticastGroup(multicastAddr);
     }
 
+    public static void JoinMulticastGroup(UdpClient client, IPAddress multicastAddr, IPAddress localAddress)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (!Clients.TryGetValue(client, out var state))
+        {
+            client.JoinMulticastGroup(multicastAddr, localAddress);
+            return;
+        }
+
+        state.EnsureBound().JoinMulticastGroup(multicastAddr);
+    }
+
+    public static void JoinMulticastGroup(UdpClient client, int ifindex, IPAddress multicastAddr)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (!Clients.TryGetValue(client, out var state))
+        {
+            client.JoinMulticastGroup(ifindex, multicastAddr);
+            return;
+        }
+
+        state.EnsureBound().JoinMulticastGroup(multicastAddr);
+    }
+
     public static void DropMulticastGroup(UdpClient client, IPAddress multicastAddr)
     {
         ArgumentNullException.ThrowIfNull(client);
         if (!Clients.TryGetValue(client, out var state))
         {
             client.DropMulticastGroup(multicastAddr);
+            return;
+        }
+
+        state.EnsureBound().DropMulticastGroup(multicastAddr);
+    }
+
+    public static void DropMulticastGroup(UdpClient client, IPAddress multicastAddr, int ifindex)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (!Clients.TryGetValue(client, out var state))
+        {
+            client.DropMulticastGroup(multicastAddr, ifindex);
             return;
         }
 

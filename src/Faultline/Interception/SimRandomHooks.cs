@@ -200,7 +200,7 @@ public static class SimRandomHooks
         }
     }
 
-    private static SimRandom? GetActiveRandom()
+    internal static SimRandom? GetActiveRandom()
         => SimContext.CurrentHost?.Random ?? SimContext.CurrentEngine?.Random;
 
     private sealed class AmbientSimRandom : Random

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-11
+
+### Added
+- **State-Passing `ContinueWith`, Generic `TaskFactory<T>.StartNew`, & `ConfiguredCancelableAsyncEnumerable<T>.ConfigureAwait` Interception (`SimContinuationStateHooks`):** Closes all 20 state-passing `Task.ContinueWith` / `Task<T>.ContinueWith` overloads, all 8 `TaskFactory<T>.StartNew` overloads, and `ConfiguredCancelableAsyncEnumerable<T>.ConfigureAwait(bool)` (hit by `await foreach (... in seq.WithCancellation(ct).ConfigureAwait(false))`).
+- **`TimeProvider.TimestampFrequency` & Static `RandomNumberGenerator` Interception (`SimTimeHooks.GetTimestampFrequency`, `SimCryptoRandomHooks`):** Intercepts `TimeProvider.TimestampFrequency` on cached `TimeProvider.System` instances so timestamp-frequency scaling matches `SimClock.GetTimestamp()`, and intercepts `RandomNumberGenerator.GetInt32`, `GetItems<T>`, `GetHexString`, `GetString`, and `Shuffle<T>`.
+- **Expanded Networking, Timer, & Sync File/Directory Interception (`SimTimerHooks`, `SimNetworkHooks`, `SimTcpHooks`, `SimSocketHooks`, `SimSocketOptionHooks`, `SimUdpHooks`, `SimFileHooks`, `SimSyncFileHooks`):** Covers `Timer.Dispose(WaitHandle)`, `Dns.GetHostName`/`GetHostEntry`/`GetHostEntryAsync(IPAddress)`, missing `TcpClient`/`TcpListener`/`Socket`/`UdpClient` overloads (including `Socket.RemoteEndPoint`, `LocalEndPoint`, `Available`, `Poll`, `Select(TimeSpan)`, scatter/gather `SendAsync`/`ReceiveAsync`, and `GetSocketOption`), async `File` `ReadOnlyMemory<char>` / `FileStreamOptions` / `Create(int, FileOptions)` overloads, and virtualized synchronous `File` + `Directory` operations (`Exists`, `CreateDirectory`, `Delete`, `GetFiles`, `EnumerateFiles`).
+- **Proactive Gap Detection (`dotnet fl inspect --uncovered` & Global BCL Overload Completeness Guard):** Added `--uncovered` to `dotnet fl inspect` (`UncoveredEscapeScanner`) to surface unrewritten escape-candidate BCL calls in any compiled assembly before writing a harness, and upgraded `RewriteRuleVerificationTests` to automatically verify every intercepted `(SourceType, SourceMethod)` in `DefaultRewriteRules.All` against all public .NET BCL overloads.
+
 ## [1.9.1] - 2026-12-11
 
 ### Fixed
@@ -172,7 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/bradwestness/Faultline/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/bradwestness/Faultline/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/bradwestness/Faultline/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/bradwestness/Faultline/compare/v1.7.1...v1.8.0

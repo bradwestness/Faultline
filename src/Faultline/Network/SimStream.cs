@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 
 namespace Faultline.Network;
@@ -53,6 +54,24 @@ public sealed class SimStream : Stream
     public override bool CanWrite => !_localClosed;
 
     internal bool HasBufferedData => (_currentChunk is not null && _currentOffset < _currentChunk.Length) || _receiveQueue.Count > 0;
+
+    internal int BufferedByteCount
+    {
+        get
+        {
+            var count = _currentChunk is not null ? _currentChunk.Length - _currentOffset : 0;
+            foreach (var chunk in _receiveQueue)
+            {
+                count += chunk.Length;
+            }
+
+            return count;
+        }
+    }
+
+    internal IPAddress LocalAddress => _localHost.Address;
+
+    internal IPAddress RemoteAddress => _remoteHost.Address;
 
     public override long Length => throw new NotSupportedException();
 

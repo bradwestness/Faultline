@@ -9,26 +9,26 @@
 | `DateTime.UtcNow`, `DateTime.Now`, `DateTime.Today` | `SimTimeHooks.GetUtcNow()` / `GetNow()` / `GetToday()` |
 | `DateTimeOffset.UtcNow`, `DateTimeOffset.Now` | `SimTimeHooks.GetDateTimeOffsetUtcNow()` / `GetDateTimeOffsetNow()` |
 | `Stopwatch.GetTimestamp()`, `Stopwatch.GetElapsedTime(...)`, `Stopwatch.StartNew()`, `new Stopwatch()` (`Start`/`Stop`/`Reset`/`Restart`/`Elapsed*`), `Environment.TickCount64`, `Environment.TickCount` | `SimTimeHooks.*` / `SimStopwatchHooks.*` |
-| `TimeProvider.System` & cached `TimeProvider.System` instance calls (`GetUtcNow`, `GetLocalNow`, `GetTimestamp`, `GetElapsedTime`, `CreateTimer`) | `SimTimeHooks.GetSystemTimeProvider()` / `SimTimeHooks.*(TimeProvider, ...)` |
-| `new PeriodicTimer(TimeSpan[, TimeProvider])` & `new System.Timers.Timer(...)` (`Interval`, `AutoReset`, `Enabled`, `Start`/`Stop`/`Close`/`BeginInit`/`EndInit`/`Elapsed`) | `SimTimeHooks.CreatePeriodicTimer(...)` / `SimTimersTimerHooks.*` |
+| `TimeProvider.System` & cached `TimeProvider.System` instance calls (`GetUtcNow`, `GetLocalNow`, `GetTimestamp`, `TimestampFrequency`, `GetElapsedTime`, `CreateTimer`) | `SimTimeHooks.GetSystemTimeProvider()` / `SimTimeHooks.*(TimeProvider, ...)` |
+| `new PeriodicTimer(TimeSpan[, TimeProvider])`, `System.Threading.Timer` (`Dispose(WaitHandle)` included) & `new System.Timers.Timer(...)` (`Interval`, `AutoReset`, `Enabled`, `Start`/`Stop`/`Close`/`BeginInit`/`EndInit`/`Elapsed`) | `SimTimeHooks.CreatePeriodicTimer(...)` / `SimTimerHooks.*` / `SimTimersTimerHooks.*` |
 | `Task.Delay(...)` (all overloads, including `Timeout.Infinite` / `Timeout.InfiniteTimeSpan` & `TimeProvider`), `Task.WaitAsync(...)` (all 10 overloads), `SemaphoreSlim.WaitAsync(...)` (all 6 overloads) & `Release(...)` | `SimTimeHooks.Delay(...)` / `WaitAsync(...)` / `Release(...)` |
 | `new CancellationTokenSource(TimeSpan / int[, TimeProvider])`, `CancelAfter(...)`, `CancelAsync()` | `SimTimeHooks.CreateCancellationTokenSource(...)` / `CancelAfter(...)` / `CancelAsync(...)` |
-| `Task.Run(...)` (sync, async, generic `Task.Run<T>`) | `SimSchedulerHooks.Run(...)` |
-| `Task.Factory.StartNew(...)` (sync, state, options, scheduler, generic) | `SimSchedulerHooks.StartNew(...)` |
-| `Task.ContinueWith(...)` & `Task<T>.ContinueWith(...)` (action, func, generic, options, scheduler) | `SimContinuationHooks.ContinueWith(...)` |
+| `Task.Run(...)` (sync, async, generic `Task.Run<T>`) & `Task.Yield()` | `SimSchedulerHooks.Run(...)` / `SimContinuationHooks.Yield()` |
+| `Task.Factory.StartNew(...)` & `TaskFactory<T>.StartNew(...)` (all 24 overloads) | `SimSchedulerHooks.StartNew(...)` / `SimContinuationStateHooks.StartNew(...)` |
+| `Task.ContinueWith(...)` & `Task<T>.ContinueWith(...)` (all 40 action, func, state-passing, generic, options, and scheduler overloads) | `SimContinuationHooks.ContinueWith(...)` / `SimContinuationStateHooks.ContinueWith(...)` |
 | `ThreadPool.QueueUserWorkItem(...)` (including generic `<TState>`) & `UnsafeQueueUserWorkItem(...)` | `SimSchedulerHooks.QueueUserWorkItem(...)` / `UnsafeQueueUserWorkItem(...)` |
 | `Parallel.ForEachAsync<T>(...)` (`IEnumerable<T>` & `IAsyncEnumerable<T>`, all 6 overloads) | `SimSchedulerHooks.ForEachAsync<T>(...)` |
-| `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>`/`IAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
+| `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>`/`IAsyncEnumerable<T>`/`ConfiguredCancelableAsyncEnumerable<T>`/`IAsyncDisposable.ConfigureAwait(false)` | `SimSchedulerHooks.ConfigureAwait(...)` / `SimContinuationStateHooks.ConfigureAwait(...)` (preserves `SimSynchronizationContext` in simulation) |
 | `new TaskCompletionSource(TaskCreationOptions)`, `new TaskCompletionSource<T>(TaskCreationOptions)`, and subclass `base(..., TaskCreationOptions)` calls | `SimSchedulerHooks.CreateTaskCompletionSource(...)` / `SanitizeTaskCreationOptions(...)` (strips `RunContinuationsAsynchronously` during simulation) |
 | `ChannelReader<T>.ReadAllAsync(CancellationToken)` & `Task.WhenEach(...)` | `SimChannelHooks.ReadAllAsync(...)` / `WhenEach(...)` |
 | `Random.Shared` | `SimRandomHooks.GetSharedRandom()` (`AmbientSimRandom`) |
 | `new Random()` (parameterless) & opt-in `new Random(int)` (`<FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom>`) | `SimRandomHooks.CreateRandom()` (`BoundSimRandom`) / `CreateRandom(int)` (`SeededAmbientSimRandom`) |
 | `Guid.NewGuid()`, `Guid.CreateVersion7(...)` | `SimRandomHooks.NewGuid()` / `CreateVersion7(...)` |
-| `RandomNumberGenerator.Fill`, `RandomNumberGenerator.GetBytes` | `SimRandomHooks.FillCryptoBytes` / `GetCryptoBytes` |
+| `RandomNumberGenerator` (`Fill`, `GetBytes`, `GetNonZeroBytes`, `GetInt32`, `GetItems<T>`, `GetHexString`, `GetString`, `Shuffle<T>`) | `SimRandomHooks.*` / `SimCryptoRandomHooks.*` |
 | `new HttpClient()`, `new SocketsHttpHandler()`, `new HttpClientHandler()` | `SimNetworkHooks.CreateHttpClient()` / `CreateSocketsHttpHandler()` / `CreateHttpClientHandler()` |
-| `Dns.GetHostAddressesAsync`, `Dns.GetHostEntryAsync` (including `AddressFamily` overloads) | `SimNetworkHooks.GetHostAddressesAsync` / `GetHostEntryAsync` |
-| `UdpClient` (unicast, connected, `JoinMulticastGroup` / `DropMulticastGroup`) | `SimUdpHooks.*` (routed to `SimUdpSocket` & `SimNetwork` multicast) |
-| `File.ReadAllBytesAsync`, `WriteAllBytesAsync` (including `ReadOnlyMemory<byte>`), `ReadAllTextAsync`, `WriteAllTextAsync`, `ReadAllLinesAsync`, `WriteAllLinesAsync`, `AppendAllTextAsync`, `AppendAllLinesAsync`, `Exists`, `Delete`, `Open*`, `Create`, `new FileStream(...)` | `SimFileHooks.*` (routed to `SimHost.FileSystem`) |
+| `Dns` (`GetHostName`, `GetHostAddresses*`, `GetHostEntry*`, including `IPAddress` and `AddressFamily` overloads) | `SimNetworkHooks.*` |
+| `TcpClient`, `TcpListener`, `Socket` (including `RemoteEndPoint`, `LocalEndPoint`, `Available`, `Poll`, `Select`, scatter/gather `SendAsync`/`ReceiveAsync`), `NetworkStream`, and `UdpClient` (unicast, connected, multicast) | `SimTcpHooks.*` / `SimSocketHooks.*` / `SimSocketOptionHooks.*` / `SimUdpHooks.*` |
+| `File` (async & sync read/write/append/move/copy/exists/delete/open/create), `new FileStream(...)`, and `Directory` (`Exists`, `CreateDirectory`, `Delete`, `GetFiles`, `EnumerateFiles`) | `SimFileHooks.*` / `SimSyncFileHooks.*` (routed to `SimHost.FileSystem`) |
 
 ## Rewriting Third-Party / Vendor Assemblies
 

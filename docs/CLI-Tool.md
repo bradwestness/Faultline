@@ -18,12 +18,13 @@ dotnet fl audit ./src --format json
 dotnet fl audit ./src --assemblies ./tests/MyApp.Tests/bin/Release/net10.0
 ```
 
-### `dotnet fl inspect <assembly.dll>`
+### `dotnet fl inspect <assembly.dll> [--uncovered]`
 
-Performs a read-only dry-run IL scan of a compiled `.NET` assembly and lists every BCL call site that `Faultline.Rewriter` would intercept.
+Performs a read-only dry-run IL scan of a compiled `.NET` assembly and lists every BCL call site that `Faultline.Rewriter` would intercept. Pass `--uncovered` to also report unrewritten escape-candidate BCL calls (such as `Thread.Sleep`, `new Random(int)`, or uncovered overloads) grouped by signature before writing a simulation harness.
 
 ```bash
 dotnet fl inspect ./bin/Release/net10.0/MyService.dll
+dotnet fl inspect ./bin/Release/net10.0/MyService.dll --uncovered
 ```
 
 ### `dotnet fl rewrite --faultline <Faultline.dll> [--dir <dir>] [--assemblies <a;b>] [--file <dll>] [--preempt] [--preempt-types <TypeA;Ns.*>] [--rewrite-seeded-random] [--check-runtime-async <TestAssembly.dll>]`
