@@ -79,4 +79,11 @@ public static class UnmodifiedNetworkClient
 
         return (addresses, entry.HostName, computed);
     }
+
+    public static async Task<int> YieldAfterClearingSyncContextAsync()
+    {
+        SynchronizationContext.SetSynchronizationContext(null);
+        await Task.Yield();
+        return Environment.CurrentManagedThreadId;
+    }
 }

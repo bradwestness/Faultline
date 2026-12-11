@@ -110,6 +110,7 @@ public static class DefaultRewriteRules
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<!!0>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>"], "Faultline.Interception.SimSchedulerHooks", "Run"),
         GenericCall("System.Threading.Tasks.Task", "Run", 1, ["System.Func`1<System.Threading.Tasks.Task`1<!!0>>", "System.Threading.CancellationToken"], "Faultline.Interception.SimSchedulerHooks", "Run"),
+        Call("System.Threading.Tasks.Task", "Yield", [], "Faultline.Interception.SimContinuationHooks", "Yield"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
         Call("System.Threading.ThreadPool", "QueueUserWorkItem", ["System.Threading.WaitCallback", "System.Object"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),
         GenericCall("System.Threading.ThreadPool", "QueueUserWorkItem", 1, ["System.Action`1<!!0>", "!!0", "System.Boolean"], "Faultline.Interception.SimSchedulerHooks", "QueueUserWorkItem"),

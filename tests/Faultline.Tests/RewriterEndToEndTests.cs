@@ -742,4 +742,24 @@ public sealed class RewriterEndToEndTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task RewrittenTaskYield_StaysOnSimulationThreadEvenWhenSyncContextCleared()
+    {
+        var (simThreadId, afterYieldThreadId, stillSimulating) = SimRunner.AssertDeterministic(
+            seed: 42,
+            runs: 3,
+            scenario: async _ =>
+            {
+                var before = Environment.CurrentManagedThreadId;
+                var after = await UnmodifiedNetworkClient.YieldAfterClearingSyncContextAsync();
+                return (before, after, SimContext.IsSimulating);
+            });
+
+        Assert.Equal(simThreadId, afterYieldThreadId);
+        Assert.True(stillSimulating);
+
+        // Outside simulation, SimContinuationHooks.Yield() transparently falls back to Task.Yield().
+        await SimContinuationHooks.Yield();
+    }
 }

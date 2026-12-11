@@ -21,7 +21,7 @@ public sealed class SimEngine
     private readonly List<ReadyItem> _readyQueue = [];
     private readonly List<Func<bool>> _pendingWaiterDrainers = [];
     private readonly PriorityQueue<TimedEvent, EventKey> _eventQueue = new();
-    private readonly SimSynchronizationContext _syncContext;
+    internal SimSynchronizationContext SyncContext { get; }
     private readonly SimTaskScheduler _taskScheduler;
     private readonly TaskFactory _taskFactory;
     private readonly SimLivenessCoordinator _liveness;
@@ -40,7 +40,7 @@ public sealed class SimEngine
         Random = new SimRandom(options.Seed);
         Clock = new SimClock(this, host: null);
         Trace = options.EnableTracing ? new SimTrace(options.TraceCapacity) : null;
-        _syncContext = new SimSynchronizationContext(this);
+        SyncContext = new SimSynchronizationContext(this);
         _taskScheduler = new SimTaskScheduler(this);
         _taskFactory = new TaskFactory(
             CancellationToken.None,
@@ -329,7 +329,7 @@ public sealed class SimEngine
     private T RunInternal<T>(Func<Task<T>> scenario)
     {
         var previousSyncCtx = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(_syncContext);
+        SynchronizationContext.SetSynchronizationContext(SyncContext);
 
         try
         {
@@ -609,7 +609,7 @@ public sealed class SimEngine
     {
         var previousSyncCtx = SynchronizationContext.Current;
         var previousLockHoldDepth = _syncLockHoldDepth;
-        SynchronizationContext.SetSynchronizationContext(host?.SyncContext ?? _syncContext);
+        SynchronizationContext.SetSynchronizationContext(host?.SyncContext ?? SyncContext);
         try
         {
             using (SimContext.Enter(this, host, hostGeneration))
