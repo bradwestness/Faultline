@@ -5,6 +5,22 @@ using System.Text;
 namespace Faultline;
 
 /// <summary>
+/// Discriminates scripted schedule formats supported by <see cref="SimScheduleId"/>.
+/// </summary>
+public enum SimScheduleKind
+{
+    /// <summary>
+    /// Preemption-bounded schedule (<c>s&lt;seed&gt;:p&lt;count&gt;[@&lt;decision&gt;=&lt;choice&gt;,...]</c>).
+    /// </summary>
+    BoundedPreemption,
+
+    /// <summary>
+    /// Probabilistic Concurrency Testing priority-change depth schedule (<c>s&lt;seed&gt;:pct&lt;depth&gt;@&lt;steps&gt;</c>).
+    /// </summary>
+    Pct,
+}
+
+/// <summary>
 /// A single non-default scheduling override within a <see cref="SimScheduleId"/>:
 /// at the 0-based <paramref name="DecisionIndex"/> scheduling decision point, choose
 /// the 1-based non-default alternative <paramref name="ChoiceIndex"/>.
@@ -14,11 +30,19 @@ public readonly record struct SimScheduleDecision(int DecisionIndex, int ChoiceI
 /// <summary>
 /// Metadata describing a scheduling choice point observed during a scripted simulation run.
 /// </summary>
-public readonly record struct SimScheduleDecisionPoint(int DecisionIndex, int ChoiceCount, bool IsSyncPreemption);
+public readonly record struct SimScheduleDecisionPoint(
+    int DecisionIndex,
+    int ChoiceCount,
+    bool IsSyncPreemption,
+    int ActiveLaneId = 0,
+    int ActiveHostId = 0,
+    ImmutableArray<int> ChoiceLaneIds = default,
+    ImmutableArray<int> ChoiceHostIds = default,
+    ulong StateFingerprint = 0);
 
 /// <summary>
 /// Compact, deterministic, parseable identifier for a scripted simulation schedule
-/// (e.g. <c>s1:p0</c> or <c>s1:p2@3=1,7=2</c>) used by bounded-preemption schedule exploration and replay.
+/// (e.g. <c>s1:p0</c>, <c>s1:p2@3=1,7=2</c>, or <c>s42:pct3@120</c>) used by schedule exploration and replay.
 /// </summary>
 public sealed class SimScheduleId : IEquatable<SimScheduleId>
 {
@@ -27,6 +51,7 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
     public SimScheduleId(ulong seed, IEnumerable<SimScheduleDecision>? preemptions = null)
     {
         Seed = seed;
+        Kind = SimScheduleKind.BoundedPreemption;
         if (preemptions is null)
         {
             _preemptions = [];
@@ -59,17 +84,56 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
         _preemptions = builder.ToImmutable();
     }
 
+    private SimScheduleId(ulong seed, int pctBugDepth, int pctStepEstimate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pctBugDepth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pctStepEstimate);
+
+        Seed = seed;
+        Kind = SimScheduleKind.Pct;
+        PctBugDepth = pctBugDepth;
+        PctStepEstimate = pctStepEstimate;
+        _preemptions = [];
+    }
+
     public ulong Seed { get; }
+
+    public SimScheduleKind Kind { get; }
+
+    public int PctBugDepth { get; }
+
+    public int PctStepEstimate { get; }
 
     public IReadOnlyList<SimScheduleDecision> Preemptions => _preemptions;
 
     public int PreemptionCount => _preemptions.Length;
 
+    /// <summary>
+    /// Creates a deterministic Probabilistic Concurrency Testing (PCT) schedule identifier
+    /// formatted as <c>s&lt;seed&gt;:pct&lt;bugDepth&gt;@&lt;stepEstimate&gt;</c>.
+    /// </summary>
+    public static SimScheduleId ForPct(ulong seed, int bugDepth, int stepEstimate)
+        => new(seed, bugDepth, stepEstimate);
+
     public SimScheduleId WithAdditionalPreemption(int decisionIndex, int choiceIndex)
-        => new(Seed, _preemptions.Add(new SimScheduleDecision(decisionIndex, choiceIndex)));
+    {
+        if (Kind != SimScheduleKind.BoundedPreemption)
+        {
+            throw new InvalidOperationException("Cannot append bounded preemptions to a PCT schedule.");
+        }
+
+        return new(Seed, _preemptions.Add(new SimScheduleDecision(decisionIndex, choiceIndex)));
+    }
 
     public string Format()
     {
+        if (Kind == SimScheduleKind.Pct)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"s{Seed}:pct{PctBugDepth}@{PctStepEstimate}");
+        }
+
         var sb = new StringBuilder();
         sb.Append('s')
           .Append(Seed.ToString(CultureInfo.InvariantCulture))
@@ -100,7 +164,8 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
         if (!TryParse(value, out var parsed) || parsed is null)
         {
-            throw new FormatException($"Invalid Faultline schedule id '{value}'. Expected format 's<seed>:p<count>[@<decision>=<choice>,...]'.");
+            throw new FormatException(
+                $"Invalid Faultline schedule id '{value}'. Expected format 's<seed>:p<count>[@<decision>=<choice>,...]' or 's<seed>:pct<depth>@<steps>'.");
         }
 
         return parsed;
@@ -118,6 +183,12 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
         if (!trimmed.StartsWith('s'))
         {
             return false;
+        }
+
+        var pctMarker = trimmed.IndexOf(":pct", StringComparison.Ordinal);
+        if (pctMarker > 1)
+        {
+            return TryParsePct(trimmed, pctMarker, out scheduleId);
         }
 
         var colon = trimmed.IndexOf(":p", StringComparison.Ordinal);
@@ -180,6 +251,33 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
         }
 
         scheduleId = new SimScheduleId(seed, list);
+        return true;
+    }
+
+    private static bool TryParsePct(string trimmed, int pctMarker, out SimScheduleId? scheduleId)
+    {
+        scheduleId = null;
+        if (!ulong.TryParse(trimmed.AsSpan(1, pctMarker - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed))
+        {
+            return false;
+        }
+
+        var rest = trimmed[(pctMarker + 4)..];
+        var at = rest.IndexOf('@');
+        if (at <= 0 || at == rest.Length - 1)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(rest.AsSpan(0, at), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bugDepth)
+            || !int.TryParse(rest.AsSpan(at + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var stepEstimate)
+            || bugDepth <= 0
+            || stepEstimate <= 0)
+        {
+            return false;
+        }
+
+        scheduleId = new SimScheduleId(seed, bugDepth, stepEstimate);
         return true;
     }
 

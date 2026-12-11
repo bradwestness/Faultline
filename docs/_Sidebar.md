@@ -2,6 +2,7 @@
 
 - [[Home]]
 - [[Getting Started|Getting-Started]]
+- [[Schedule Exploration & PCT|Schedule-Exploration-and-PCT]]
 - [[IL Rewriter|IL-Rewriter]]
 - [[Virtual Filesystem|Virtual-FileSystem]]
 - [[Analyzers|Analyzers]]

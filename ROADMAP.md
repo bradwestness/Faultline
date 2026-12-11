@@ -8,8 +8,8 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Next
 
-- **Probabilistic Concurrency Testing (PCT) & Schedule-Space Reduction** — Complement bounded-preemption search (`SimRunner.ExploreSchedules`) with PCT priority-change depth scheduling and dynamic partial-order reduction (DPOR) heuristics for larger concurrent state spaces where exhaustive preemption enumeration hits `MaxSchedules`.
+- **Systematic Multi-Host Fault-Matrix Fuzzing** — Combine `SimScheduleExplorationStrategy.Hybrid` (DPOR + PCT) with automated network partition/crash/clock-skew schedules for end-to-end distributed-protocol fuzz campaigns.
 
 ## Later
 
-- **CLI Schedule Exploration & Replay (`dotnet fl explore-schedules` / `--schedule`)** — Surface `SimScheduleId` replay directly in `Faultline.Tool` alongside `--seed`.
+- **Native AOT / Trimming & Runtime-Async Diagnostics** — Expand `Faultline.Analyzers` and `Faultline.Rewriter` support as `.NET 11` runtime-async evolves.

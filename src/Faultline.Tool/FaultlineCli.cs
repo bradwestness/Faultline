@@ -128,12 +128,13 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet fl replay <test-project> --seed <seed> [--filter F]");
+            stderr.WriteLine("Usage: dotnet fl replay <test-project> (--seed <seed> | --schedule <id>) [--filter F]");
             return 2;
         }
 
         var target = args[0];
         ulong? seed = null;
+        string? scheduleRaw = null;
         string? filter = null;
 
         for (var i = 1; i < args.Length; i++)
@@ -143,15 +144,30 @@ public static class FaultlineCli
                 seed = parsedSeed;
                 i++;
             }
+            else if (args[i] == "--schedule" && i + 1 < args.Length)
+            {
+                scheduleRaw = args[++i];
+            }
             else if (args[i] == "--filter" && i + 1 < args.Length)
             {
                 filter = args[++i];
             }
         }
 
+        if (scheduleRaw is not null)
+        {
+            if (!FuzzCommand.TryValidateScheduleId(scheduleRaw, out var scheduleSeed, out var normalizedSchedule))
+            {
+                stderr.WriteLine($"Invalid --schedule '{scheduleRaw}'. Expected 's<seed>:p<count>[@...]' or 's<seed>:pct<depth>@<steps>'.");
+                return 2;
+            }
+
+            return FuzzCommand.ExecuteReplaySchedule(target, normalizedSchedule, scheduleSeed, filter, stdout, testRunner);
+        }
+
         if (seed is null)
         {
-            stderr.WriteLine("Missing required --seed <ulong> argument.");
+            stderr.WriteLine("Missing required --seed <ulong> or --schedule <id> argument.");
             return 2;
         }
 
@@ -173,6 +189,6 @@ public static class FaultlineCli
         writer.WriteLine("  dotnet fl inspect <assembly.dll> [--uncovered]           Dry-run IL inspection of interceptable (and uncovered) BCL calls");
         writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
         writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");
-        writer.WriteLine("  dotnet fl replay <test-project> --seed <S>               Replay a specific seed with tracing enabled");
+        writer.WriteLine("  dotnet fl replay <test-project> --seed <S> | --schedule <id>  Replay a failing seed or schedule with tracing enabled");
     }
 }

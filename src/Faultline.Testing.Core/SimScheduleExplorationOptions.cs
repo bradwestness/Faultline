@@ -42,6 +42,26 @@ public sealed record SimScheduleExplorationOptions
     public bool ThrowOnBudgetExhausted { get; init; }
 
     /// <summary>
+    /// Exploration algorithm used by <see cref="SimRunner.ExploreSchedules(Func{SimWorld, Task}, SimScheduleExplorationOptions?)"/>.
+    /// Defaults to <see cref="SimScheduleExplorationStrategy.BoundedPreemption"/>.
+    /// </summary>
+    public SimScheduleExplorationStrategy Strategy { get; init; } = SimScheduleExplorationStrategy.BoundedPreemption;
+
+    /// <summary>
+    /// Bug-depth parameter (<c>d</c>) used by Probabilistic Concurrency Testing (<see cref="SimScheduleExplorationStrategy.Pct"/>
+    /// and <see cref="SimScheduleExplorationStrategy.Hybrid"/>). Each trial performs <c>d - 1</c> random priority-lowering
+    /// change points. Defaults to <c>3</c>.
+    /// </summary>
+    public int PctBugDepth { get; init; } = 3;
+
+    /// <summary>
+    /// When <see langword="true"/> (default), applies DPOR-style schedule-space reduction during bounded-preemption
+    /// exploration (same-lane pruning, commuting disjoint-host/lane symmetry breaking, and execution-fingerprint
+    /// subtree deduplication). Set to <see langword="false"/> for unpruned exhaustive BFS.
+    /// </summary>
+    public bool EnableScheduleReduction { get; init; } = true;
+
+    /// <summary>
     /// Optional base simulation options applied to each explored schedule.
     /// </summary>
     public SimWorldOptions? BaseOptions { get; init; }

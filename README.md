@@ -29,10 +29,10 @@ Reach for **Faultline** when you need:
 
 - **First-class virtual time & clock drift** — Per-host `SimClock` (`Offset` / `DriftPpm`) where `DateTime.UtcNow`, `Stopwatch`, `TimeProvider`, `Task.Delay`, and timers advance instantaneously along a coherent timeline rather than ignoring delay durations.
 - **Built-in virtual network, Kestrel & durable storage** — Transparent interception for `HttpClient` (HTTP/1.1 & HTTP/2 / gRPC), `Socket`, `TcpClient`/`TcpListener`, `UdpClient` multicast, `Faultline.AspNetCore` Kestrel, and `SimFileSystem` (`fsync`, crash loss, disk-full, torn writes) with generation-pinned `host.Crash()` / `Restart()`.
-- **DST-native testing workflows** — Composable `SimChaosProfiles`, delta-debugging fault-schedule shrinking (`ShrinkFaultSchedule`), liveness/quiescence assertions, and exhaustive per-await `SweepCancellation` / `SweepException`.
+- **DST + PCT & DPOR in one engine** — Composable `SimChaosProfiles`, delta-debugging fault-schedule shrinking (`ShrinkFaultSchedule`), liveness/quiescence assertions, exhaustive per-await `SweepCancellation` / `SweepException`, plus CHESS bounded-preemption search with DPOR-style schedule-space reduction, Probabilistic Concurrency Testing (PCT, `s<seed>:pct<d>@<steps>`), and `Hybrid` search.
 - **Modern `.NET 10` & `.NET 11` support** — Full `.NET 11` Runtime Async parity, zero production dependencies, and standard `dotnet test` integration.
 
-See the full side-by-side breakdown in [Faultline vs. Microsoft Coyote](https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote).
+See [Schedule Exploration, PCT & DST](https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT) for when to reach for DST vs. bounded-preemption vs. PCT vs. Hybrid, and [Faultline vs. Microsoft Coyote](https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote) for the side-by-side comparison.
 
 ## Packages & Solution Structure
 
@@ -51,7 +51,7 @@ See the full side-by-side breakdown in [Faultline vs. Microsoft Coyote](https://
 - **Deterministic discrete-event core** — `SimWorld`, `SimEngine`, `SimHost`, `SimClock` (`TimeProvider` with per-host `Offset` & `DriftPpm`), `Xoshiro256**` `SimRandom`, deterministic `TaskScheduler` + `SynchronizationContext`, `SimTrace`, deadlock/timeout detection, and liveness/bounded-progress assertions (`AssertProgressAsync`, `AssertProgressBeforeQuiescenceAsync`, `WaitForQuiescenceAsync`, `SimLivenessException`).
 - **Transparent IL rewriting** — `Faultline.Rewriter` (`AsmResolver.DotNet`) + `buildTransitive` MSBuild integration for `DateTime`, `DateTimeOffset`, `Stopwatch` (static & instances), `Environment.TickCount`/`TickCount64`, `TimeProvider.System` & cached `TimeProvider` calls, `PeriodicTimer`, `System.Threading.Timer`, `Task.Delay` (including `Timeout.Infinite` & `TimeProvider`), `Task.WaitAsync` (all 10 overloads), `SemaphoreSlim.WaitAsync` (all 6 overloads) & `Release`, `CancellationTokenSource` constructor, `CancelAfter` & `CancelAsync`, `TaskCompletionSource` (`RunContinuationsAsynchronously`), `Task.Run`, `Task.Factory.StartNew`, `Task.ContinueWith`, `ThreadPool.QueueUserWorkItem` / `UnsafeQueueUserWorkItem`, `Parallel.ForEachAsync`, `ConfigureAwait(false)` (`Task`/`ValueTask`/`IAsyncEnumerable`/`IAsyncDisposable`), `ChannelReader.ReadAllAsync`, `Task.WhenEach`, `Random.Shared`, `new Random()`, `Guid.NewGuid()`, `Guid.CreateVersion7()`, `RandomNumberGenerator.Fill`/`GetBytes`, `HttpClient`, `SocketsHttpHandler`, `HttpClientHandler`, `Dns`, `TcpClient`, `TcpListener`, `UdpClient` (unicast & multicast), `Socket`, `System.IO.File`, `FileStream`, and opt-in synchronous preemption injection (`Sim.Yield()`) before `Interlocked`, `Volatile`, C# `volatile` fields, `Monitor`, and `System.Threading.Lock`.
 - **Virtual network, Kestrel & durable storage** — In-memory `SimNetwork` (latency, jitter, packet drop, duplication, out-of-order datagrams, bandwidth throttling, symmetric/asymmetric partitions), FIFO `SimStream` & `SimListener`, `SimUdpSocket`, single-threaded `SimHttpMessageHandler` (HTTP/1.1 & multiplexed bidirectional HTTP/2 / gRPC streaming with HPACK & trailing headers), `Faultline.AspNetCore` Kestrel transport, host `Crash()` (TCP RST) / `Restart()`, and `SimFileSystem` (`fsync`, crash-loss, torn writes).
-- **Testing, CLI & safety analyzers** — `SimRunner` (`Explore`/`ExploreWithSchedule`/`ExploreSchedules`/`Replay`/`ReplaySchedule`/`AssertDeterministic`/`SweepCancellation`/`SweepException`/`ShrinkFaultSchedule`/`FindShortestFailure`), `SimScheduleId`, `SimFaultSweepOptions`/`SimFaultSweepContext`, `SimFaultSchedule`, `SimChaosProfiles`, xUnit `[SimSeeds]`, `Faultline.Tool` (`audit`, `inspect`, `rewrite`, `fuzz`, `replay`), and Roslyn analyzers `FL0001`–`FL0008`.
+- **Testing, CLI & safety analyzers** — `SimRunner` (`Explore`/`ExploreWithSchedule`/`ExploreSchedules` with `BoundedPreemption` + DPOR reduction, `Pct`, and `Hybrid` strategies/`Replay`/`ReplaySchedule`/`AssertDeterministic`/`SweepCancellation`/`SweepException`/`ShrinkFaultSchedule`/`FindShortestFailure`), `SimScheduleId` (`s<seed>:p...` and `s<seed>:pct<d>@<steps>`), `SimFaultSweepOptions`/`SimFaultSweepContext`, `SimFaultSchedule`, `SimChaosProfiles`, xUnit `[SimSeeds]`, `Faultline.Tool` (`audit`, `inspect [--uncovered]`, `rewrite`, `fuzz`, `replay --seed | --schedule`), and Roslyn analyzers `FL0001`–`FL0008`.
 
 See the prioritized [Roadmap](https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md) for what's coming **Now / Next / Later**, and [CHANGELOG.md](https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md) for shipped history.
 
@@ -66,14 +66,15 @@ dotnet tool install -g Faultline.Tool
 # Scan any repo for non-deterministic escapes (FL0001–FL0007)
 dotnet fl audit ./src
 
-# Inspect a compiled assembly to see which BCL calls Faultline.Rewriter will intercept
-dotnet fl inspect ./bin/Release/net10.0/MyService.dll
+# Inspect a compiled assembly for interceptable BCL calls (and any uncovered escape candidates)
+dotnet fl inspect ./bin/Release/net10.0/MyService.dll --uncovered
 
 # Fuzz a simulation test project across 200 deterministic seeds
 dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
 
-# Replay a specific failing seed with full trace logging enabled
+# Replay a specific failing seed or PCT/bounded schedule with full trace logging enabled
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --filter PoolRaceTests
 ```
 
 ## Quick Example

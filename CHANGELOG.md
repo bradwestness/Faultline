@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-11
+
+> **100% source-compatible with `1.x`.** `2.0.0` marks Faultline's milestone expansion into a unified Deterministic Simulation Testing (DST) + Probabilistic Concurrency Testing (PCT) & DPOR schedule-exploration engine.
+
+### Added
+- **Probabilistic Concurrency Testing (`SimPctScheduler`, `SimScheduleExplorationStrategy.Pct`, `SimScheduleId.ForPct`):** Implements Burckhardt et al. (ASPLOS 2010) priority-change depth scheduling using deterministic `AsyncLocal` task-lane identities (`LaneId`), lazy per-lane priority permutations, and `PctBugDepth - 1` random priority-lowering change points. Produces compact, parseable, bit-for-bit replayable schedule tokens (`s<seed>:pct<depth>@<stepEstimate>`, e.g. `s42:pct3@120`) natively supported by `SimRunner.ReplaySchedule` and `SimWorldOptions.FromEnvironment()` (`FAULTLINE_SCHEDULE`).
+- **DPOR-Style Schedule-Space Reduction (`SimScheduleReducer`):** Accelerates bounded-preemption search (`EnableScheduleReduction = true`, default) with same-lane / duplicate-alternative pruning, commuting disjoint-host/lane symmetry breaking, and post-prefix execution-fingerprint subtree deduplication, reporting `PrunedSchedules` on `SimScheduleExplorationResult`.
+- **Hybrid Schedule Exploration (`SimScheduleExplorationStrategy.Hybrid`):** Exhausts DPOR-pruned bounded depths `0`–`1` (reserving at least half of `MaxSchedules` for PCT when `MaxSchedules >= 4` so large depth-1 frontiers never starve PCT), then spends the remaining budget on PCT trials (`PctBugDepth = 3`) to reach depth 2–4 multi-actor bugs (ABA, 3-way pool/timer/disposal races).
+- **CLI Schedule Replay (`dotnet fl replay --schedule <id>`):** Replays bounded-preemption (`s1:p1@3=1`) and PCT (`s42:pct3@120`) schedules directly from `Faultline.Tool` by setting `FAULTLINE_SCHEDULE`, `FAULTLINE_SEED`, and `FAULTLINE_TRACE=1`.
+- **Documentation & Site:** Added [`docs/Schedule-Exploration-and-PCT.md`](docs/Schedule-Exploration-and-PCT.md) detailing DST vs. bounded-preemption (DPOR) vs. PCT vs. Hybrid with bug-class matrices and runnable samples, and updated `README.md`, `ROADMAP.md`, and `site/index.html`.
+
+### Fixed
+- **Strict TCP FIFO Delivery Order in `SimStream` Under `CoalesceSimultaneousTimers`:** Added a per-stream `_inFlightDeliveries` FIFO queue in `SimStream` so back-to-back TCP writes (and `Dispose`/`Abort`) landing at identical virtual timestamps can never be reordered by `SimRunner.ExploreSchedules`, `RandomInterleaving`, or `Pct` (discovered via live multi-actor `Npgsql` pool hardening probes).
+
 ## [1.10.0] - 2026-12-11
 
 ### Added
@@ -180,7 +194,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/bradwestness/Faultline/compare/v1.10.0...v2.0.0
 [1.10.0]: https://github.com/bradwestness/Faultline/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/bradwestness/Faultline/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/bradwestness/Faultline/compare/v1.8.0...v1.9.0
