@@ -291,4 +291,82 @@ public sealed class FaultlineToolTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void InspectCommand_WithUncoveredFlag_ReportsUncoveredEscapeCallsAndCleanAssemblies()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"faultline-uncovered-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string sourceWithEscapes = """
+                using System;
+                using System.Threading;
+                using System.Threading.Tasks;
+                public static class UncoveredProbe
+                {
+                    public static async Task RunAsync()
+                    {
+                        await Task.Delay(10);
+                        Thread.Sleep(5);
+                        _ = new Random(123);
+                    }
+                }
+                """;
+
+            const string cleanSource = """
+                using System;
+                using System.Threading.Tasks;
+                public static class CleanProbe
+                {
+                    public static async Task<Guid> RunAsync()
+                    {
+                        await Task.Delay(10);
+                        return Guid.NewGuid();
+                    }
+                }
+                """;
+
+            var tpa = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator)
+                .Select(p => MetadataReference.CreateFromFile(p))
+                .ToArray();
+
+            var dirtyDll = Path.Combine(tempDir, "UncoveredProbe.dll");
+            var dirtyComp = CSharpCompilation.Create(
+                "UncoveredProbe",
+                [CSharpSyntaxTree.ParseText(sourceWithEscapes)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            Assert.True(dirtyComp.Emit(dirtyDll).Success);
+
+            var cleanDll = Path.Combine(tempDir, "CleanProbe.dll");
+            var cleanComp = CSharpCompilation.Create(
+                "CleanProbe",
+                [CSharpSyntaxTree.ParseText(cleanSource)],
+                tpa,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            Assert.True(cleanComp.Emit(cleanDll).Success);
+
+            using var dirtyOut = new StringWriter();
+            using var dirtyErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["inspect", dirtyDll, "--uncovered"], dirtyOut, dirtyErr));
+            var dirtyReport = dirtyOut.ToString();
+            Assert.Contains("Uncovered escape-candidate BCL calls:", dirtyReport, StringComparison.Ordinal);
+            Assert.Contains("System.Threading.Thread.Sleep(System.Int32)", dirtyReport, StringComparison.Ordinal);
+            Assert.Contains("System.Random..ctor(System.Int32)", dirtyReport, StringComparison.Ordinal);
+
+            using var cleanOut = new StringWriter();
+            using var cleanErr = new StringWriter();
+            Assert.Equal(0, FaultlineCli.Run(["inspect", "--uncovered", cleanDll], cleanOut, cleanErr));
+            Assert.Contains("Uncovered escape-candidate BCL calls: 0 call site(s) across 0 signature(s)", cleanOut.ToString(), StringComparison.Ordinal);
+
+            // Missing assembly path when only --uncovered is supplied returns exit code 2.
+            Assert.Equal(2, FaultlineCli.Run(["inspect", "--uncovered"], cleanOut, cleanErr));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

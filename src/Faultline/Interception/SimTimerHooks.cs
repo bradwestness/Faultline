@@ -120,6 +120,18 @@ public static class SimTimerHooks
         timer.Dispose();
     }
 
+    public static bool Dispose(Timer timer, WaitHandle notifyObject)
+    {
+        ArgumentNullException.ThrowIfNull(timer);
+        ArgumentNullException.ThrowIfNull(notifyObject);
+        if (Timers.TryGetValue(timer, out var state))
+        {
+            state.Dispose();
+        }
+
+        return timer.Dispose(notifyObject);
+    }
+
     public static ValueTask DisposeAsync(Timer timer)
     {
         ArgumentNullException.ThrowIfNull(timer);

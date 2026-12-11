@@ -196,6 +196,71 @@ public static class SimNetworkHooks
         };
     }
 
+    public static IPHostEntry GetHostEntry(string hostNameOrAddress)
+    {
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return Dns.GetHostEntry(hostNameOrAddress);
+        }
+
+        return new IPHostEntry
+        {
+            HostName = hostNameOrAddress,
+            AddressList = ResolveVirtualAddresses(world, hostNameOrAddress),
+            Aliases = [],
+        };
+    }
+
+    public static IPHostEntry GetHostEntry(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (!SimContext.IsSimulating)
+        {
+            return Dns.GetHostEntry(address);
+        }
+
+        return ResolveVirtualHostEntryByAddress(address);
+    }
+
+    public static Task<IPHostEntry> GetHostEntryAsync(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (!SimContext.IsSimulating)
+        {
+            return Dns.GetHostEntryAsync(address);
+        }
+
+        return Task.FromResult(ResolveVirtualHostEntryByAddress(address));
+    }
+
+    public static string GetHostName()
+        => SimContext.IsSimulating
+            ? SimContext.CurrentHost?.Name ?? "sim-host"
+            : Dns.GetHostName();
+
+    private static IPHostEntry ResolveVirtualHostEntryByAddress(IPAddress address)
+    {
+        var hostName = address.ToString();
+        if (SimContext.CurrentEngine?.World is { } world)
+        {
+            foreach (var host in world.Hosts.Values)
+            {
+                if (host.Address.Equals(address))
+                {
+                    hostName = host.Name;
+                    break;
+                }
+            }
+        }
+
+        return new IPHostEntry
+        {
+            HostName = hostName,
+            AddressList = [address],
+            Aliases = [],
+        };
+    }
+
     private static async Task<IPAddress[]> GetHostAddressesFilteredAsync(
         string hostNameOrAddress,
         AddressFamily family,

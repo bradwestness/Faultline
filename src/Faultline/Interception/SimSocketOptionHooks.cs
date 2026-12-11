@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Net;
 using System.Net.Sockets;
 using Faultline.Network;
 
@@ -51,6 +52,61 @@ public static class SimSocketOptionHooks
         return SimSocketHooks.TryGetState(socket, out var state)
             ? state.Stream is not null
             : socket.Connected;
+    }
+
+    public static EndPoint? GetRemoteEndPoint(Socket socket)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        if (SimSocketHooks.TryGetState(socket, out var state))
+        {
+            return state.Stream is { } stream
+                ? new IPEndPoint(stream.RemoteAddress, state.RemotePort)
+                : null;
+        }
+
+        return socket.RemoteEndPoint;
+    }
+
+    public static EndPoint? GetLocalEndPoint(Socket socket)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        if (SimSocketHooks.TryGetState(socket, out var state))
+        {
+            var address = state.Stream?.LocalAddress ?? state.OriginHost?.Address ?? IPAddress.Loopback;
+            return new IPEndPoint(address, state.BoundPort);
+        }
+
+        return socket.LocalEndPoint;
+    }
+
+    public static int GetAvailable(Socket socket)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        return SimSocketHooks.TryGetState(socket, out var state)
+            ? state.Stream?.BufferedByteCount ?? 0
+            : socket.Available;
+    }
+
+    public static bool Poll(Socket socket, int microSeconds, SelectMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        if (SimSocketHooks.TryGetState(socket, out var state))
+        {
+            return EvaluatePoll(state, mode);
+        }
+
+        return socket.Poll(microSeconds, mode);
+    }
+
+    public static bool Poll(Socket socket, TimeSpan timeout, SelectMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        if (SimSocketHooks.TryGetState(socket, out var state))
+        {
+            return EvaluatePoll(state, mode);
+        }
+
+        return socket.Poll(timeout, mode);
     }
 
     public static bool GetNoDelay(Socket socket)
@@ -233,6 +289,30 @@ public static class SimSocketOptionHooks
         return socket.GetSocketOption(optionLevel, optionName);
     }
 
+    public static void GetSocketOption(Socket socket, SocketOptionLevel optionLevel, SocketOptionName optionName, byte[] optionValue)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        ArgumentNullException.ThrowIfNull(optionValue);
+        if (SimSocketHooks.TryGetState(socket, out _))
+        {
+            Array.Clear(optionValue);
+            return;
+        }
+
+        socket.GetSocketOption(optionLevel, optionName, optionValue);
+    }
+
+    public static byte[] GetSocketOption(Socket socket, SocketOptionLevel optionLevel, SocketOptionName optionName, int optionLength)
+    {
+        ArgumentNullException.ThrowIfNull(socket);
+        if (SimSocketHooks.TryGetState(socket, out _))
+        {
+            return new byte[optionLength];
+        }
+
+        return socket.GetSocketOption(optionLevel, optionName, optionLength);
+    }
+
     public static void Select(IList? checkRead, IList? checkWrite, IList? checkError, int microSeconds)
     {
         if (!ContainsVirtualSocket(checkRead) && !ContainsVirtualSocket(checkWrite) && !ContainsVirtualSocket(checkError))
@@ -245,6 +325,28 @@ public static class SimSocketOptionHooks
         FilterVirtualList(checkWrite, static state => state.Stream is not null);
         checkError?.Clear();
     }
+
+    public static void Select(IList? checkRead, IList? checkWrite, IList? checkError, TimeSpan timeout)
+    {
+        if (!ContainsVirtualSocket(checkRead) && !ContainsVirtualSocket(checkWrite) && !ContainsVirtualSocket(checkError))
+        {
+            Socket.Select(checkRead, checkWrite, checkError, timeout);
+            return;
+        }
+
+        FilterVirtualList(checkRead, static state => state.Stream is { HasBufferedData: true });
+        FilterVirtualList(checkWrite, static state => state.Stream is not null);
+        checkError?.Clear();
+    }
+
+    private static bool EvaluatePoll(SimSocketHooks.SimSocketState state, SelectMode mode)
+        => mode switch
+        {
+            SelectMode.SelectRead => state.Stream is { HasBufferedData: true } or null,
+            SelectMode.SelectWrite => state.Stream is not null,
+            SelectMode.SelectError => false,
+            _ => false,
+        };
 
     private static bool ContainsVirtualSocket(IList? list)
     {

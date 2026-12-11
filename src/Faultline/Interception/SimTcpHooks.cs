@@ -55,6 +55,69 @@ public static class SimTcpHooks
         return CreateVirtualClient(world, SimContext.CurrentHost, stream: null);
     }
 
+    public static TcpClient CreateTcpClient(IPEndPoint localEP)
+    {
+        ArgumentNullException.ThrowIfNull(localEP);
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return new TcpClient(localEP);
+        }
+
+        return CreateVirtualClient(world, SimContext.CurrentHost, stream: null);
+    }
+
+    public static TcpClient CreateTcpClient(string hostname, int port)
+    {
+        ArgumentNullException.ThrowIfNull(hostname);
+        if (SimContext.CurrentEngine?.World is not { } world)
+        {
+            return new TcpClient(hostname, port);
+        }
+
+        var caller = SimContext.CurrentHost
+            ?? throw new InvalidOperationException("Cannot connect a simulated TcpClient outside a SimHost.");
+        var stream = world.Network.ConnectImmediate(caller, hostname, port);
+        return CreateVirtualClient(world, caller, stream);
+    }
+
+    public static void Connect(TcpClient client, string hostname, int port)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(hostname);
+        if (!Clients.TryGetValue(client, out var state))
+        {
+            client.Connect(hostname, port);
+            return;
+        }
+
+        var caller = SimContext.CurrentHost ?? state.OriginHost
+            ?? throw new InvalidOperationException("Cannot connect a simulated TcpClient outside a SimHost.");
+        state.Stream = state.World.Network.ConnectImmediate(caller, hostname, port);
+    }
+
+    public static void Connect(TcpClient client, IPAddress address, int port)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        Connect(client, address.ToString(), port);
+    }
+
+    public static void Connect(TcpClient client, IPEndPoint remoteEP)
+    {
+        ArgumentNullException.ThrowIfNull(remoteEP);
+        Connect(client, remoteEP.Address, remoteEP.Port);
+    }
+
+    public static void Connect(TcpClient client, IPAddress[] ipAddresses, int port)
+    {
+        ArgumentNullException.ThrowIfNull(ipAddresses);
+        if (ipAddresses.Length == 0)
+        {
+            throw new ArgumentException("Address list cannot be empty.", nameof(ipAddresses));
+        }
+
+        Connect(client, ipAddresses[0], port);
+    }
+
     public static Task ConnectAsync(TcpClient client, string host, int port)
         => ConnectAsync(client, host, port, CancellationToken.None).AsTask();
 
@@ -88,6 +151,26 @@ public static class SimTcpHooks
     {
         ArgumentNullException.ThrowIfNull(remoteEP);
         return ConnectAsync(client, remoteEP.Address, remoteEP.Port, cancellationToken);
+    }
+
+    public static Task ConnectAsync(TcpClient client, IPEndPoint remoteEP)
+    {
+        ArgumentNullException.ThrowIfNull(remoteEP);
+        return ConnectAsync(client, remoteEP.Address, remoteEP.Port, CancellationToken.None).AsTask();
+    }
+
+    public static Task ConnectAsync(TcpClient client, IPAddress[] addresses, int port)
+        => ConnectAsync(client, addresses, port, CancellationToken.None).AsTask();
+
+    public static ValueTask ConnectAsync(TcpClient client, IPAddress[] addresses, int port, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        if (addresses.Length == 0)
+        {
+            throw new ArgumentException("Address list cannot be empty.", nameof(addresses));
+        }
+
+        return ConnectAsync(client, addresses[0], port, cancellationToken);
     }
 
     public static NetworkStream GetStream(TcpClient client)
@@ -165,6 +248,18 @@ public static class SimTcpHooks
 
         return CreateVirtualListener(host, localEP.Port);
     }
+
+#pragma warning disable CS0618 // Intentionally intercepts obsolete TcpListener(int) constructor in legacy binaries
+    public static TcpListener CreateTcpListener(int port)
+    {
+        if (SimContext.CurrentHost is not { } host)
+        {
+            return new TcpListener(port);
+        }
+
+        return CreateVirtualListener(host, port);
+    }
+#pragma warning restore CS0618
 
     public static void StartListener(TcpListener listener)
         => StartListener(listener, (int)SocketOptionName.MaxConnections);

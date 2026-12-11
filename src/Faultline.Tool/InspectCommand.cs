@@ -39,7 +39,7 @@ public static class InspectCommand
         "netstandard",
     ];
 
-    public static int Execute(string assemblyPath, TextWriter output, TextWriter error)
+    public static int Execute(string assemblyPath, TextWriter output, TextWriter error, bool includeUncovered = false)
     {
         if (!File.Exists(assemblyPath))
         {
@@ -52,6 +52,17 @@ public static class InspectCommand
         foreach (var match in matches)
         {
             output.WriteLine($"  {match.Caller} -> {match.Rule.SourceType}.{match.Rule.SourceMethod} => {match.Rule.TargetType}.{match.Rule.TargetMethod}");
+        }
+
+        if (includeUncovered)
+        {
+            var uncovered = UncoveredEscapeScanner.Scan(assemblyPath);
+            var totalSites = uncovered.Sum(u => u.CallCount);
+            output.WriteLine($"Uncovered escape-candidate BCL calls: {totalSites} call site(s) across {uncovered.Length} signature(s)");
+            foreach (var item in uncovered)
+            {
+                output.WriteLine($"  [{item.CallCount}] {item.Signature}  (e.g. {string.Join(", ", item.SampleCallers)})");
+            }
         }
 
         return 0;
@@ -160,7 +171,7 @@ public static class InspectCommand
         return false;
     }
 
-    private static Dictionary<string, RewriteRule> BuildRuleMap(bool includeOptInRules)
+    internal static Dictionary<string, RewriteRule> BuildRuleMap(bool includeOptInRules)
     {
         var map = new Dictionary<string, RewriteRule>(StringComparer.Ordinal);
         IEnumerable<RewriteRule> rules = includeOptInRules
@@ -176,7 +187,7 @@ public static class InspectCommand
         return map;
     }
 
-    private static bool TryMatch(CilInstruction instruction, Dictionary<string, RewriteRule> rules, out RewriteRule? matched)
+    internal static bool TryMatch(CilInstruction instruction, Dictionary<string, RewriteRule> rules, out RewriteRule? matched)
     {
         matched = null;
         var isNewObj = instruction.OpCode == CilOpCodes.Newobj;

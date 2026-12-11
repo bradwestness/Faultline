@@ -59,13 +59,27 @@ public static class FaultlineCli
 
     private static int RunInspect(string[] args, TextWriter stdout, TextWriter stderr)
     {
-        if (args.Length == 0)
+        string? assemblyPath = null;
+        var includeUncovered = false;
+        foreach (var arg in args)
         {
-            stderr.WriteLine("Usage: dotnet fl inspect <assembly.dll>");
+            if (arg == "--uncovered")
+            {
+                includeUncovered = true;
+            }
+            else
+            {
+                assemblyPath ??= arg;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(assemblyPath))
+        {
+            stderr.WriteLine("Usage: dotnet fl inspect <assembly.dll> [--uncovered]");
             return 2;
         }
 
-        return InspectCommand.Execute(args[0], stdout, stderr);
+        return InspectCommand.Execute(assemblyPath, stdout, stderr, includeUncovered);
     }
 
     private static int RunFuzz(
@@ -156,7 +170,7 @@ public static class FaultlineCli
         writer.WriteLine("Faultline CLI — Deterministic Simulation Testing for .NET");
         writer.WriteLine("Usage:");
         writer.WriteLine("  dotnet fl audit <path> [--format text|json] [--assemblies <dir>]  Scan C# source (and optional bin dir) for escapes");
-        writer.WriteLine("  dotnet fl inspect <assembly.dll>                         Dry-run IL inspection of interceptable BCL calls");
+        writer.WriteLine("  dotnet fl inspect <assembly.dll> [--uncovered]           Dry-run IL inspection of interceptable (and uncovered) BCL calls");
         writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
         writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");
         writer.WriteLine("  dotnet fl replay <test-project> --seed <S>               Replay a specific seed with tracing enabled");

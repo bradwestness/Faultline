@@ -220,10 +220,10 @@ public static class SimContinuationHooks
     }
 #pragma warning restore CA1068
 
-    private static TaskContinuationOptions SanitizeOptions(TaskContinuationOptions options)
+    internal static TaskContinuationOptions SanitizeOptions(TaskContinuationOptions options)
         => options & ~TaskContinuationOptions.LongRunning;
 
-    private static TaskScheduler ResolveScheduler(SimEngine engine, TaskScheduler scheduler)
+    internal static TaskScheduler ResolveScheduler(SimEngine engine, TaskScheduler scheduler)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         return ReferenceEquals(scheduler, TaskScheduler.Default)
