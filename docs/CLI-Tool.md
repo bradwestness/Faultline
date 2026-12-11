@@ -35,6 +35,6 @@ Runs `Faultline.Rewriter` standalone for custom build or CI pipelines.
 
 Explores `N` sequential seeds by invoking `dotnet test` with `FAULTLINE_SEED` set, stopping on the first failure and printing the exact replay command.
 
-### `dotnet fl replay <test-project> --seed <seed> [--filter F]`
+### `dotnet fl replay <test-project> (--seed <seed> | --schedule <id>) [--filter F]`
 
-Replays a single failing seed with `FAULTLINE_SEED=<seed>` and `FAULTLINE_TRACE=1` enabled.
+Replays a single failing seed (`FAULTLINE_SEED=<seed>`) or scripted schedule (`FAULTLINE_SCHEDULE=<id>`, supporting both bounded-preemption `s1:p1@3=1` and PCT `s42:pct3@120` schedules) with `FAULTLINE_TRACE=1` enabled.

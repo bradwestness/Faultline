@@ -89,11 +89,12 @@ public sealed record SimWorldOptions
     public int TraceCapacity { get; init; } = 512;
 
     /// <summary>
-    /// Builds options honoring <c>FAULTLINE_SEED</c> and <c>FAULTLINE_TRACE</c> environment variables.
+    /// Builds options honoring <c>FAULTLINE_SEED</c>, <c>FAULTLINE_SCHEDULE</c>, and <c>FAULTLINE_TRACE</c> environment variables.
     /// </summary>
     public static SimWorldOptions FromEnvironment(ulong defaultSeed = 1)
     {
-        var seed = TryGetEnvironmentSeed() ?? defaultSeed;
+        var schedule = TryGetEnvironmentSchedule();
+        var seed = schedule?.Seed ?? TryGetEnvironmentSeed() ?? defaultSeed;
         var traceEnv = Environment.GetEnvironmentVariable("FAULTLINE_TRACE");
         var enableTracing = string.Equals(traceEnv, "1", StringComparison.OrdinalIgnoreCase)
             || string.Equals(traceEnv, "true", StringComparison.OrdinalIgnoreCase);
@@ -101,6 +102,8 @@ public sealed record SimWorldOptions
         return new SimWorldOptions
         {
             Seed = seed,
+            Schedule = schedule,
+            CoalesceSimultaneousTimers = schedule is not null,
             EnableTracing = enableTracing,
         };
     }
@@ -111,5 +114,11 @@ public sealed record SimWorldOptions
         return ulong.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : null;
+    }
+
+    public static SimScheduleId? TryGetEnvironmentSchedule()
+    {
+        var raw = Environment.GetEnvironmentVariable("FAULTLINE_SCHEDULE");
+        return SimScheduleId.TryParse(raw, out var parsed) ? parsed : null;
     }
 }

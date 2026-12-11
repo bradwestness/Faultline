@@ -14,7 +14,7 @@ internal sealed class SimTaskScheduler(SimEngine engine) : TaskScheduler
     {
         var host = SimContext.CurrentHost;
         var generation = host is null ? 0 : SimContext.CurrentHostGeneration;
-        engine.EnqueueReady(host, generation, () => TryExecuteTask(task));
+        engine.EnqueueReady(host, generation, engine.AllocateLaneId(), () => TryExecuteTask(task));
     }
 
     protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
@@ -39,11 +39,11 @@ internal sealed class SimSynchronizationContext(SimEngine engine, SimHost? pinne
             return;
         }
 
-        engine.EnqueueReady(host, generation, () =>
+        engine.EnqueueReady(host, generation, engine.ResolveContinuationLaneId(), () =>
         {
             engine.AwaitFaults.OnContinuationResuming(host, d, state);
             d(state);
-        });
+        }, preserveExecutionLane: true);
     }
 
     public override void Send(SendOrPostCallback d, object? state)

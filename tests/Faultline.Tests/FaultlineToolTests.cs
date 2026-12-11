@@ -369,4 +369,30 @@ public sealed class FaultlineToolTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void ReplayCommand_WithScheduleFlag_SetsScheduleAndSeedEnvironmentVariables()
+    {
+        IReadOnlyDictionary<string, string>? capturedEnv = null;
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        var code = FaultlineCli.Run(
+            ["replay", "My.Tests.csproj", "--schedule", "s42:pct3@120", "--filter", "MyTest"],
+            stdout,
+            stderr,
+            testRunner: (_, env) =>
+            {
+                capturedEnv = env;
+                return 0;
+            });
+
+        Assert.Equal(0, code);
+        Assert.NotNull(capturedEnv);
+        Assert.Equal("42", capturedEnv!["FAULTLINE_SEED"]);
+        Assert.Equal("s42:pct3@120", capturedEnv["FAULTLINE_SCHEDULE"]);
+        Assert.Equal("1", capturedEnv["FAULTLINE_TRACE"]);
+
+        Assert.Equal(2, FaultlineCli.Run(["replay", "My.Tests.csproj", "--schedule", "invalid-sched"], stdout, stderr));
+    }
 }

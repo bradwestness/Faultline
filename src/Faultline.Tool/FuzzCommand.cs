@@ -63,6 +63,58 @@ public static class FuzzCommand
         return runner(args, env);
     }
 
+    public static bool TryValidateScheduleId(string? raw, out ulong seed, out string normalized)
+    {
+        seed = 0;
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (!trimmed.StartsWith('s'))
+        {
+            return false;
+        }
+
+        var colon = trimmed.IndexOf(':');
+        if (colon <= 1 || !ulong.TryParse(trimmed.AsSpan(1, colon - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out seed))
+        {
+            return false;
+        }
+
+        var suffix = trimmed[(colon + 1)..];
+        if (!suffix.StartsWith("pct", StringComparison.Ordinal) && !suffix.StartsWith('p'))
+        {
+            return false;
+        }
+
+        normalized = trimmed;
+        return suffix.Length >= 2;
+    }
+
+    public static int ExecuteReplaySchedule(
+        string target,
+        string scheduleId,
+        ulong seed,
+        string? filter,
+        TextWriter output,
+        Func<string, IReadOnlyDictionary<string, string>, int>? testRunner = null)
+    {
+        var runner = testRunner ?? RunDotnetTest;
+        var args = BuildTestArgs(target, filter);
+        var env = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["FAULTLINE_SEED"] = seed.ToString(CultureInfo.InvariantCulture),
+            ["FAULTLINE_SCHEDULE"] = scheduleId,
+            ["FAULTLINE_TRACE"] = "1",
+        };
+
+        output.WriteLine($"Replaying '{target}' with FAULTLINE_SCHEDULE={scheduleId} and FAULTLINE_TRACE=1...");
+        return runner(args, env);
+    }
+
     private static string BuildTestArgs(string target, string? filter)
     {
         var filterArg = string.IsNullOrWhiteSpace(filter) ? string.Empty : $" --filter \"{filter}\"";

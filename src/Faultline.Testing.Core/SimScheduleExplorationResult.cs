@@ -11,4 +11,5 @@ public sealed record SimScheduleExplorationResult(
     int MaxPreemptionsConfigured,
     int HighestCompletedPreemptionDepth,
     bool BudgetExhausted,
-    int MaxDecisionPointsObserved);
+    int MaxDecisionPointsObserved,
+    int PrunedSchedules = 0);

@@ -223,4 +223,75 @@ public sealed class SimNetworkTests
         Assert.Equal(TimeSpan.FromMinutes(5), world.Elapsed);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Expected virtual CancelAfter, took {sw.Elapsed}");
     }
+
+    [Fact]
+    public void SimStream_PreservesStrictTcpFifoOrder_UnderCoalescedScheduleExplorationAndPct()
+    {
+        static async Task Scenario(SimWorld sim)
+        {
+            var srv = sim.AddHost("srv");
+            var cli = sim.AddHost("cli");
+            sim.Network.SetLatency("srv", "cli", TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5));
+
+            var listening = new TaskCompletionSource();
+            var serverTask = srv.RunTaskAsync(async () =>
+            {
+                using var listener = srv.Listen(5000);
+                listening.TrySetResult();
+                await using var stream = await listener.AcceptAsync();
+                // Five back-to-back writes landing at identical virtual delivery timestamps must stay strictly FIFO.
+                for (byte b = 1; b <= 5; b++)
+                {
+                    await stream.WriteAsync(new[] { b });
+                }
+            });
+
+            var clientTask = cli.RunTaskAsync(async () =>
+            {
+                await listening.Task;
+                await using var stream = await cli.ConnectAsync("srv", 5000);
+                var received = new List<byte>();
+                var buf = new byte[16];
+                while (true)
+                {
+                    var n = await stream.ReadAsync(buf);
+                    if (n == 0)
+                    {
+                        break;
+                    }
+
+                    for (var i = 0; i < n; i++)
+                    {
+                        received.Add(buf[i]);
+                    }
+                }
+
+                Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, received.ToArray());
+            });
+
+            await Task.WhenAll(serverTask, clientTask);
+        }
+
+        var bounded = Testing.SimRunner.ExploreSchedules(
+            Scenario,
+            new Testing.SimScheduleExplorationOptions
+            {
+                Strategy = Testing.SimScheduleExplorationStrategy.BoundedPreemption,
+                MaxPreemptions = 2,
+                MaxSchedules = 100,
+                CoalesceSimultaneousTimers = true,
+            });
+        Assert.True(bounded.SchedulesExplored > 1);
+
+        var pct = Testing.SimRunner.ExploreSchedules(
+            Scenario,
+            new Testing.SimScheduleExplorationOptions
+            {
+                Strategy = Testing.SimScheduleExplorationStrategy.Pct,
+                PctBugDepth = 3,
+                MaxSchedules = 30,
+                CoalesceSimultaneousTimers = true,
+            });
+        Assert.Equal(30, pct.SchedulesExplored);
+    }
 }

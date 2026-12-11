@@ -146,12 +146,13 @@
           </article>
 
           <article class="card">
-            <h3>Liveness, Sweeps &amp; Schedule Search</h3>
+            <h3>PCT, DPOR Reduction &amp; Sweeps</h3>
             <p>
               Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
-              (<code>SweepCancellation</code> / <code>SweepException</code>), and lock-free races via
-              bounded-preemption search (<code>ExploreSchedules</code> + <code>Sim.Yield()</code>), then
-              auto-minimize failing fault schedules with <code>ShrinkFaultSchedule</code>.
+              (<code>SweepCancellation</code> / <code>SweepException</code>), and deep multi-actor races via
+              DPOR-pruned bounded-preemption search, Probabilistic Concurrency Testing (<code>Pct</code>,
+              <code>s42:pct3@120</code>), and <code>Hybrid</code> search, then auto-minimize failing fault
+              schedules with <code>ShrinkFaultSchedule</code>.
             </p>
           </article>
 
@@ -180,14 +181,15 @@ dotnet tool install -g Faultline.Tool
 <span class="tok-cm"># Scan any repo for non-deterministic escapes (FL0001–FL0007)</span>
 dotnet fl audit ./src
 
-<span class="tok-cm"># Inspect a compiled assembly to see which BCL calls Faultline.Rewriter will intercept</span>
-dotnet fl inspect ./bin/Release/net10.0/MyService.dll
+<span class="tok-cm"># Inspect a compiled assembly for interceptable BCL calls &amp; uncovered escapes</span>
+dotnet fl inspect ./bin/Release/net10.0/MyService.dll --uncovered
 
 <span class="tok-cm"># Fuzz a simulation test project across 200 deterministic seeds</span>
 dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
 
-<span class="tok-cm"># Replay a specific failing seed with full trace logging enabled</span>
-dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests</code></pre>
+<span class="tok-cm"># Replay a specific failing seed or PCT/bounded schedule with full trace logging</span>
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --filter PoolRaceTests</code></pre>
       </div>
     </section>
 
@@ -267,7 +269,7 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
               </tr>
               <tr>
                 <th scope="row">Search &amp; fault injection</th>
-                <td>Seeded interleaving, bounded-preemption search, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await cancellation/exception sweeps</td>
+                <td>Seeded interleaving, DPOR-pruned bounded-preemption search, PCT (<code>s&lt;seed&gt;:pct&lt;d&gt;@&lt;steps&gt;</code>), <code>Hybrid</code> search, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await cancellation/exception sweeps</td>
                 <td>Research-grade PCT, Q-learning, prioritization &amp; portfolio schedulers, plus formal safety/liveness monitors</td>
               </tr>
               <tr>
@@ -288,7 +290,9 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
             <li><strong>Built-in DST workflows:</strong> Exhaustive per-await cancellation/exception sweeps (<code>SweepCancellation</code> / <code>SweepException</code>), liveness/quiescence assertions, and delta-debugging fault schedule shrinking (<code>ShrinkFaultSchedule</code>).</li>
           </ul>
           <p class="compare-footer">
-            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Read the full comparison</span><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>DST vs. PCT &amp; DPOR Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            &nbsp;&middot;&nbsp;
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Read the full Coyote comparison</span><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
           </p>
         </div>
       </div>

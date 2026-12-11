@@ -24,6 +24,7 @@ public sealed class SimStream : Stream
     private readonly int _localHostGeneration;
     private readonly SimHost _remoteHost;
     private readonly Queue<byte[]> _receiveQueue = new();
+    private readonly Queue<Action> _inFlightDeliveries = new();
     private readonly Queue<ReadWaiter> _waiters = new();
 
     private SimStream? _peer;
@@ -208,7 +209,8 @@ public sealed class SimStream : Stream
 
         var copy = buffer.ToArray();
         var delay = NextInOrderDelay(copy.Length);
-        _engine.ScheduleTimer(delay, _remoteHost, () => peer.DeliverChunk(copy), SimEventKind.Io);
+        peer.EnqueueInFlight(() => peer.DeliverChunk(copy));
+        _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverNextInFlight, SimEventKind.Io);
     }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
@@ -230,7 +232,8 @@ public sealed class SimStream : Stream
         if (_peer is { } peer && !peer._localClosed)
         {
             var delay = NextInOrderDelay();
-            _engine.ScheduleTimer(delay, _remoteHost, () => peer.FaultSelf(resetError), SimEventKind.Io);
+            peer.EnqueueInFlight(() => peer.FaultSelf(resetError));
+            _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverNextInFlight, SimEventKind.Io);
         }
     }
 
@@ -244,7 +247,8 @@ public sealed class SimStream : Stream
             if (_peer is { } peer && !peer._localClosed)
             {
                 var delay = NextInOrderDelay();
-                _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverClose, SimEventKind.Io);
+                peer.EnqueueInFlight(peer.DeliverClose);
+                _engine.ScheduleTimer(delay, _remoteHost, peer.DeliverNextInFlight, SimEventKind.Io);
             }
 
             DrainWaiters();
@@ -260,6 +264,16 @@ public sealed class SimStream : Stream
         var deliveryTicks = Math.Max(_lastSendDeliveryTicks, sampledTicks);
         _lastSendDeliveryTicks = deliveryTicks;
         return TimeSpan.FromTicks(Math.Max(0, deliveryTicks - nowTicks));
+    }
+
+    private void EnqueueInFlight(Action delivery) => _inFlightDeliveries.Enqueue(delivery);
+
+    private void DeliverNextInFlight()
+    {
+        if (_inFlightDeliveries.TryDequeue(out var delivery))
+        {
+            delivery();
+        }
     }
 
     private void DeliverChunk(byte[] data)
