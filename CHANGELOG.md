@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-11
+
+### Fixed
+- **Deterministic `Task.Yield()` Interception (`SimContinuationHooks.Yield`):** Added an IL rewrite rule for `System.Threading.Tasks.Task.Yield()` that restores the active simulation/host `SimSynchronizationContext` before yielding, preventing `await Task.Yield()` (e.g., `Microsoft.Data.SqlClient`'s `ChannelDbConnectionPool.RunWarmupLoopAsync`) from escaping to the real `ThreadPool` when `SynchronizationContext.Current` is null, and surfacing `Task.Yield()` call sites in `dotnet fl inspect`.
+
 ## [1.9.0] - 2026-12-10
 
 ### Added
@@ -167,7 +172,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/bradwestness/Faultline/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/bradwestness/Faultline/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/bradwestness/Faultline/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/bradwestness/Faultline/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/bradwestness/Faultline/compare/v1.6.2...v1.7.0

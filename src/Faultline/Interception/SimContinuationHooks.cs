@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Faultline.Interception;
 
 /// <summary>
@@ -7,6 +9,20 @@ namespace Faultline.Interception;
 /// </summary>
 public static class SimContinuationHooks
 {
+    public static YieldAwaitable Yield()
+    {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            var expected = SimContext.CurrentHost?.SyncContext ?? engine.SyncContext;
+            if (!ReferenceEquals(SynchronizationContext.Current, expected))
+            {
+                SynchronizationContext.SetSynchronizationContext(expected);
+            }
+        }
+
+        return Task.Yield();
+    }
+
     public static Task ContinueWith(Task task, Action<Task> continuationAction)
     {
         ArgumentNullException.ThrowIfNull(task);
