@@ -3,6 +3,13 @@ using System.Globalization;
 
 namespace Faultline.Testing;
 
+internal enum SimFaultLifecycleKind
+{
+    None,
+    Crash,
+    Restart,
+}
+
 /// <summary>
 /// Represents a single deterministic fault action scheduled at a virtual offset from the start of a simulation.
 /// </summary>
@@ -11,6 +18,9 @@ public sealed record SimFaultAction(
     string Description,
     Action<SimWorld> Apply)
 {
+    internal SimFaultLifecycleKind LifecycleKind { get; init; }
+
+    internal string? LifecycleHost { get; init; }
     public static SimFaultAction Partition(TimeSpan at, string hostA, string hostB)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(at, TimeSpan.Zero);
@@ -52,14 +62,22 @@ public sealed record SimFaultAction(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(at, TimeSpan.Zero);
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
-        return new(at, $"Crash({host})", sim => sim.GetHost(host).Crash());
+        return new(at, $"Crash({host})", sim => sim.GetHost(host).Crash())
+        {
+            LifecycleKind = SimFaultLifecycleKind.Crash,
+            LifecycleHost = host,
+        };
     }
 
     public static SimFaultAction Restart(TimeSpan at, string host)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(at, TimeSpan.Zero);
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
-        return new(at, $"Restart({host})", sim => sim.GetHost(host).Restart());
+        return new(at, $"Restart({host})", sim => sim.GetHost(host).Restart())
+        {
+            LifecycleKind = SimFaultLifecycleKind.Restart,
+            LifecycleHost = host,
+        };
     }
 
     public static SimFaultAction SetDropRate(TimeSpan at, string fromHost, string toHost, double probability)

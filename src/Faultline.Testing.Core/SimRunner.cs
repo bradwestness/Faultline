@@ -369,4 +369,63 @@ public static class SimRunner
         SimWorldOptions? baseOptions = null,
         bool coalesceSimultaneousTimers = true)
         => SimScheduleExplorer.Replay(SimScheduleId.Parse(scheduleId), scenario, baseOptions, coalesceSimultaneousTimers);
+
+    /// <summary>
+    /// Runs a systematic multi-host fault-matrix fuzz campaign combining automated fault schedules
+    /// (network partitions, asymmetric split-brain, host crashes/restarts, clock skew storms, packet loss,
+    /// storage faults, and compound overlapping faults) with <see cref="SimScheduleExplorationStrategy.Hybrid"/>
+    /// (DPOR + PCT) interleaving exploration. On the first failure, replays with tracing enabled, optionally
+    /// delta-debug shrinks the failing fault schedule pinned to the exact failing <see cref="SimScheduleId"/>,
+    /// and throws <see cref="SimFaultMatrixFailureException"/>.
+    /// </summary>
+    public static SimFaultMatrixResult ExploreFaultMatrix(
+        Func<SimWorld, SimFaultSchedule, Task> scenario,
+        SimFaultMatrixOptions options)
+        => SimFaultMatrixExplorer.Explore(scenario, options);
+
+    /// <summary>
+    /// Replays a specific named case from <paramref name="options"/> under the exact
+    /// <see cref="SimScheduleId"/> with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplayFaultMatrixCase(
+        SimFaultMatrixOptions options,
+        string caseName,
+        SimScheduleId schedule,
+        Func<SimWorld, SimFaultSchedule, Task> scenario)
+        => SimFaultMatrixExplorer.Replay(options, caseName, schedule, scenario);
+
+    /// <summary>
+    /// Replays a specific named case from <paramref name="options"/> under the parsed
+    /// <paramref name="scheduleId"/> (e.g. <c>"s1:p1@3=1"</c> or <c>"s42:pct3@120"</c>) with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplayFaultMatrixCase(
+        SimFaultMatrixOptions options,
+        string caseName,
+        string scheduleId,
+        Func<SimWorld, SimFaultSchedule, Task> scenario)
+        => SimFaultMatrixExplorer.Replay(options, caseName, SimScheduleId.Parse(scheduleId), scenario);
+
+    /// <summary>
+    /// Replays a single <see cref="SimFaultMatrixCase"/> under the exact <see cref="SimScheduleId"/>
+    /// with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplayFaultMatrixCase(
+        SimFaultMatrixCase matrixCase,
+        SimScheduleId schedule,
+        Func<SimWorld, SimFaultSchedule, Task> scenario,
+        SimWorldOptions? baseOptions = null,
+        bool coalesceSimultaneousTimers = true)
+        => SimFaultMatrixExplorer.ReplayCase(caseIndex: 0, matrixCase, schedule, scenario, baseOptions, coalesceSimultaneousTimers);
+
+    /// <summary>
+    /// Replays a single <see cref="SimFaultMatrixCase"/> under the parsed <paramref name="scheduleId"/>
+    /// with tracing enabled.
+    /// </summary>
+    public static SimWorld ReplayFaultMatrixCase(
+        SimFaultMatrixCase matrixCase,
+        string scheduleId,
+        Func<SimWorld, SimFaultSchedule, Task> scenario,
+        SimWorldOptions? baseOptions = null,
+        bool coalesceSimultaneousTimers = true)
+        => SimFaultMatrixExplorer.ReplayCase(caseIndex: 0, matrixCase, SimScheduleId.Parse(scheduleId), scenario, baseOptions, coalesceSimultaneousTimers);
 }

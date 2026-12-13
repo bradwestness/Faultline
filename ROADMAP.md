@@ -8,8 +8,8 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Next
 
-- **Systematic Multi-Host Fault-Matrix Fuzzing** — Combine `SimScheduleExplorationStrategy.Hybrid` (DPOR + PCT) with automated network partition/crash/clock-skew schedules for end-to-end distributed-protocol fuzz campaigns.
+- **Native AOT / Trimming & Runtime-Async Diagnostics** — Expand `Faultline.Analyzers` and `Faultline.Rewriter` support as `.NET 11` runtime-async evolves.
 
 ## Later
 
-- **Native AOT / Trimming & Runtime-Async Diagnostics** — Expand `Faultline.Analyzers` and `Faultline.Rewriter` support as `.NET 11` runtime-async evolves.
+- **CLI Fault-Matrix Runner & Coverage-Guided Fuzzing** — Surface `ExploreFaultMatrix` filtering (`--fault-case` / `--schedule`) in `Faultline.Tool` and explore trace-coverage-guided schedule prioritization for long-horizon distributed-protocol campaigns.

@@ -24,15 +24,15 @@ internal static class SimFaultShrinker
                 $"Scenario did not fail on Seed={seed} with the provided {schedule.Count}-fault schedule; nothing to shrink.");
         }
 
-        var expectedType = initialRun.Failure.GetType();
-        var matchesFailure = failurePredicate ?? (ex => ex.GetType() == expectedType);
+        var matchesFailure = failurePredicate ?? (ex => MatchesFailureSignature(initialRun.Failure, ex));
         if (!matchesFailure(initialRun.Failure))
         {
             throw new InvalidOperationException(
                 $"Initial failure ({initialRun.Failure.GetType().Name}) did not match the provided failurePredicate.");
         }
 
-        var minimal = MinimizeActions(seed, schedule.Actions, scenario, matchesFailure, baseOptions, ref attempts);
+        var pairedCrashRestartHosts = CollectPairedCrashRestartHosts(schedule.Actions);
+        var minimal = MinimizeActions(seed, schedule.Actions, pairedCrashRestartHosts, scenario, matchesFailure, baseOptions, ref attempts);
         var minimalSchedule = new SimFaultSchedule(minimal);
         var finalRun = TryRunSchedule(seed, minimalSchedule, scenario, baseOptions, enableTracing: true);
 
@@ -118,9 +118,142 @@ internal static class SimFaultShrinker
             replayWorld.Trace?.FormatTail() ?? string.Empty);
     }
 
+    internal static bool MatchesFailureSignature(Exception expected, Exception candidate)
+    {
+        if (candidate.GetType() != expected.GetType())
+        {
+            return false;
+        }
+
+        if (IsSimHostRestartPrecondition(candidate) != IsSimHostRestartPrecondition(expected)
+            || IsSimHostStaleContextPrecondition(candidate) != IsSimHostStaleContextPrecondition(expected))
+        {
+            return false;
+        }
+
+        if (expected is AggregateException expectedAggregate && candidate is AggregateException candidateAggregate)
+        {
+            return MatchesAggregateFailure(expectedAggregate, candidateAggregate);
+        }
+
+        return (expected.InnerException, candidate.InnerException) switch
+        {
+            (null, null) => true,
+            (not null, not null) => MatchesFailureSignature(expected.InnerException, candidate.InnerException),
+            _ => false,
+        };
+    }
+
+    private static bool MatchesAggregateFailure(AggregateException expected, AggregateException candidate)
+    {
+        var expectedInner = expected.Flatten().InnerExceptions;
+        var candidateInner = candidate.Flatten().InnerExceptions;
+        if (expectedInner.Count != candidateInner.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < expectedInner.Count; i++)
+        {
+            if (!MatchesFailureSignature(expectedInner[i], candidateInner[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSimHostRestartPrecondition(Exception ex)
+        => ex is InvalidOperationException
+           && ((ex.TargetSite is { DeclaringType: var declaringType, Name: nameof(SimHost.Restart) }
+                && declaringType == typeof(SimHost))
+               || (ex.Message.StartsWith("Host '", StringComparison.Ordinal)
+                   && (ex.Message.EndsWith("' is already running.", StringComparison.Ordinal)
+                       || ex.Message.EndsWith("' has no entrypoint to restart.", StringComparison.Ordinal))));
+
+    private static bool IsSimHostStaleContextPrecondition(Exception ex)
+        => ex is InvalidOperationException
+           && ((ex.TargetSite is { DeclaringType: var declaringType, Name: "ThrowIfStaleContext" }
+                && declaringType == typeof(SimHost))
+               || (ex.Message.StartsWith("Simulated host '", StringComparison.Ordinal)
+                   && ex.Message.Contains("' has crashed (stale generation ", StringComparison.Ordinal)));
+
+    private static HashSet<string>? CollectPairedCrashRestartHosts(ImmutableArray<SimFaultAction> actions)
+    {
+        HashSet<string>? crashed = null;
+        HashSet<string>? unpairedInOriginal = null;
+        HashSet<string>? paired = null;
+
+        foreach (var action in actions)
+        {
+            if (action.LifecycleHost is not { } host)
+            {
+                continue;
+            }
+
+            if (action.LifecycleKind == SimFaultLifecycleKind.Crash)
+            {
+                crashed ??= new HashSet<string>(StringComparer.Ordinal);
+                crashed.Add(host);
+            }
+            else if (action.LifecycleKind == SimFaultLifecycleKind.Restart)
+            {
+                if (crashed is not null && crashed.Remove(host))
+                {
+                    paired ??= new HashSet<string>(StringComparer.Ordinal);
+                    paired.Add(host);
+                }
+                else
+                {
+                    unpairedInOriginal ??= new HashSet<string>(StringComparer.Ordinal);
+                    unpairedInOriginal.Add(host);
+                }
+            }
+        }
+
+        if (paired is not null && unpairedInOriginal is not null)
+        {
+            paired.ExceptWith(unpairedInOriginal);
+        }
+
+        return paired is { Count: > 0 } ? paired : null;
+    }
+
+    private static bool HasOrphanedRestart(ImmutableArray<SimFaultAction> candidate, HashSet<string>? pairedHosts)
+    {
+        if (pairedHosts is null || pairedHosts.Count == 0)
+        {
+            return false;
+        }
+
+        HashSet<string>? currentlyCrashed = null;
+        foreach (var action in candidate)
+        {
+            if (action.LifecycleHost is not { } host || !pairedHosts.Contains(host))
+            {
+                continue;
+            }
+
+            if (action.LifecycleKind == SimFaultLifecycleKind.Crash)
+            {
+                currentlyCrashed ??= new HashSet<string>(StringComparer.Ordinal);
+                currentlyCrashed.Add(host);
+            }
+            else if (action.LifecycleKind == SimFaultLifecycleKind.Restart
+                && (currentlyCrashed is null || !currentlyCrashed.Remove(host)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static ImmutableArray<SimFaultAction> MinimizeActions(
         ulong seed,
         ImmutableArray<SimFaultAction> original,
+        HashSet<string>? pairedCrashRestartHosts,
         Func<SimWorld, SimFaultSchedule, Task> scenario,
         Func<Exception, bool> matchesFailure,
         SimWorldOptions? baseOptions,
@@ -143,7 +276,17 @@ internal static class SimFaultShrinker
 
         while (current.Length > 1)
         {
-            var reduced = TryReduceByChunks(seed, current, granularity, scenario, matchesFailure, baseOptions, ref attempts, out var next, out var nextGranularity);
+            var reduced = TryReduceByChunks(
+                seed,
+                current,
+                granularity,
+                pairedCrashRestartHosts,
+                scenario,
+                matchesFailure,
+                baseOptions,
+                ref attempts,
+                out var next,
+                out var nextGranularity);
             if (reduced)
             {
                 current = next;
@@ -166,6 +309,7 @@ internal static class SimFaultShrinker
         ulong seed,
         ImmutableArray<SimFaultAction> current,
         int granularity,
+        HashSet<string>? pairedCrashRestartHosts,
         Func<SimWorld, SimFaultSchedule, Task> scenario,
         Func<Exception, bool> matchesFailure,
         SimWorldOptions? baseOptions,
@@ -179,6 +323,11 @@ internal static class SimFaultShrinker
         foreach (var (start, length) in chunks)
         {
             var candidate = current.AsSpan(start, length).ToArray().ToImmutableArray();
+            if (HasOrphanedRestart(candidate, pairedCrashRestartHosts))
+            {
+                continue;
+            }
+
             attempts++;
             if (Reproduces(seed, new SimFaultSchedule(candidate), scenario, matchesFailure, baseOptions))
             {
@@ -194,6 +343,11 @@ internal static class SimFaultShrinker
             foreach (var (start, length) in chunks)
             {
                 var candidate = RemoveRange(current, start, length);
+                if (HasOrphanedRestart(candidate, pairedCrashRestartHosts))
+                {
+                    continue;
+                }
+
                 attempts++;
                 if (Reproduces(seed, new SimFaultSchedule(candidate), scenario, matchesFailure, baseOptions))
                 {

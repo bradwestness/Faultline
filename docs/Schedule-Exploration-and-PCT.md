@@ -15,6 +15,7 @@ Understanding how these modes differ — and which bug classes each exposes — 
 | **Bounded-Preemption + DPOR** | `ExploreSchedules` (`Strategy = BoundedPreemption`, default) | Iterative context-bounding (`k = 0, 1, ..., MaxPreemptions`) pruned by DPOR-style same-lane, commuting-host, and execution-fingerprint reduction | `s1:p1@5=1` | Guaranteed minimal counterexamples for depth `1`–`2` check-then-act, lost-wakeup, and disposal races in focused harnesses |
 | **PCT (Probabilistic Concurrency Testing)** | `ExploreSchedules` (`Strategy = Pct`) | Burckhardt et al. (ASPLOS 2010): random initial priority per concurrent task lane + `PctBugDepth - 1` random priority-lowering change points | `s42:pct3@120` | **Depth `2`–`4` multi-actor bugs** (ABA, 3-way pool/failover/timer races, multi-hop deadlocks) in larger state spaces where BFS hits `MaxSchedules` |
 | **Hybrid (Recommended for Sweeps)** | `ExploreSchedules` (`Strategy = Hybrid`) | Exhausts DPOR-pruned bounded depths `0`–`1` (using up to half of `MaxSchedules`), then spends the remaining budget on PCT (`d = 3`) trials | `s1:p1@5=1` or `s42:pct3@120` | Realistic 3–6 actor integration harnesses (connection pools, multiplexers, caches, consensus loops) where you want both guaranteed depth-1 coverage and deep multi-actor reach |
+| **Multi-Host Fault-Matrix Fuzzing** | `ExploreFaultMatrix` (`SimFaultMatrixOptions`) | Generates a deterministic matrix of multi-host faults (crashes, rolling restarts, isolations, pairwise/asymmetric partitions, clock skew, packet loss, disk-full/fsync stalls, compound overlaps) and runs every cell under `Hybrid` (DPOR + PCT) with schedule-pinned `ddmin` shrinking on failure | `caseName` + `SimScheduleId` (`FAULTLINE_FAULT_CASE` + `FAULTLINE_SCHEDULE`) | End-to-end distributed protocols (leader election, Raft, replicated WAL, gossip, cluster failover) where bugs hide at the intersection of environment faults and specific task interleavings |
 
 ---
 
@@ -194,12 +195,52 @@ Or directly from the command line using `Faultline.Tool` (`SimWorldOptions.FromE
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s31:pct3@6 --filter MyPoolTests
 ```
 
+### 6. Systematic Multi-Host Fault-Matrix Fuzzing (`ExploreFaultMatrix`)
+
+For end-to-end distributed protocols (consensus/leader election, replicated storage, gossip, cluster failover), use `SimRunner.ExploreFaultMatrix` to sweep an automatically generated multi-host fault matrix (`Baseline`, `HostCrash`, `NetworkPartition`, `AsymmetricSplitBrain`, `ClockSkew`, `PacketLoss`, `DiskFull`, `FsyncDelay`, and seeded overlapping `Compound` faults) with `Hybrid` (DPOR + PCT) schedule exploration inside every matrix cell:
+
+```csharp
+var options = new SimFaultMatrixOptions
+{
+    Hosts = ["node-a", "node-b", "node-c"],
+    Categories = SimFaultCategories.DistributedProtocol, // Baseline, HostCrash, NetworkPartition, AsymmetricSplitBrain, ClockSkew, Compound
+    FaultStartAt = TimeSpan.FromSeconds(1),
+    FaultDuration = TimeSpan.FromMilliseconds(500),
+    Strategy = SimScheduleExplorationStrategy.Hybrid,    // DPOR + PCT per fault cell
+    MaxSchedulesPerCase = 12,
+    ShrinkOnFailure = true,                              // Auto-shrink failing faults pinned to failing SimScheduleId
+    Seed = 500,
+};
+
+var result = SimRunner.ExploreFaultMatrix(
+    scenario: async (sim, faults) =>
+    {
+        // Spin up cluster hosts, run faults.ExecuteAsync(sim), and assert safety + bounded liveness.
+        await RunClusterProtocolAsync(sim, faults);
+    },
+    options);
+```
+
+When any `(faultCase, scheduleId)` cell fails, `SimFaultMatrixFailureException` automatically delta-debug shrinks the failing fault schedule pinned to that exact `SimScheduleId` (preserving paired `Crash`/`Restart` actions), prints the minimal fault timeline, and gives exact one-line replay commands:
+
+```csharp
+// Replay in C#:
+SimRunner.ReplayFaultMatrixCase(options, "asymmetric-split:node-a", "s524:pct3@48", RunClusterProtocolAsync);
+```
+
+```bash
+# Or replay directly via environment variables / dotnet test:
+FAULTLINE_FAULT_CASE="asymmetric-split:node-a" FAULTLINE_SCHEDULE="s524:pct3@48" dotnet test --filter MyClusterMatrixTests
+```
+
 ---
 
 ## Decision Flowchart
 
 ```text
 What are you trying to test?
+├─ End-to-end distributed protocol across cluster faults + interleavings
+│    └─> SimRunner.ExploreFaultMatrix (Hybrid DPOR + PCT across multi-host fault matrix)
 ├─ Timeouts, clock drift, partitions, packet loss, crash/restart, WAL durability
 │    └─> Seeded DST (SimRunner.Explore + SimChaosProfiles + ShrinkFaultSchedule)
 ├─ Mid-flight cancellation / exception cleanup & permit/resource leaks

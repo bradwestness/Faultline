@@ -151,8 +151,8 @@
               Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
               (<code>SweepCancellation</code> / <code>SweepException</code>), and deep multi-actor races via
               DPOR-pruned bounded-preemption search, Probabilistic Concurrency Testing (<code>Pct</code>,
-              <code>s42:pct3@120</code>), and <code>Hybrid</code> search, then auto-minimize failing fault
-              schedules with <code>ShrinkFaultSchedule</code>.
+              <code>s42:pct3@120</code>), <code>Hybrid</code> search, and systematic multi-host
+              <code>ExploreFaultMatrix</code> campaigns with schedule-pinned <code>ShrinkFaultSchedule</code> minimization.
             </p>
           </article>
 
@@ -269,7 +269,7 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
               </tr>
               <tr>
                 <th scope="row">Search &amp; fault injection</th>
-                <td>Seeded interleaving, DPOR-pruned bounded-preemption search, PCT (<code>s&lt;seed&gt;:pct&lt;d&gt;@&lt;steps&gt;</code>), <code>Hybrid</code> search, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await cancellation/exception sweeps</td>
+                <td>Seeded interleaving, DPOR-pruned bounded-preemption search, PCT (<code>s&lt;seed&gt;:pct&lt;d&gt;@&lt;steps&gt;</code>), <code>Hybrid</code> search, multi-host <code>ExploreFaultMatrix</code>, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await sweeps</td>
                 <td>Research-grade PCT, Q-learning, prioritization &amp; portfolio schedulers, plus formal safety/liveness monitors</td>
               </tr>
               <tr>
