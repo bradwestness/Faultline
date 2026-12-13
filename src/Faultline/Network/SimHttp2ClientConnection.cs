@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Faultline.Network;
 
@@ -38,12 +38,12 @@ internal sealed class SimHttp2ClientConnection : IDisposable
     private const ushort SettingInitialWindowSize = 0x4;
     private const uint ClientInitialWindowSize = 1_048_576;
 
-    private static readonly MethodInfo? SerializeToStreamMethod = typeof(HttpContent).GetMethod(
-        "SerializeToStreamAsync",
-        BindingFlags.Instance | BindingFlags.NonPublic,
-        binder: null,
-        [typeof(Stream), typeof(TransportContext), typeof(CancellationToken)],
-        modifiers: null);
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "SerializeToStreamAsync")]
+    private static extern Task SerializeToStreamAsync(
+        HttpContent content,
+        Stream stream,
+        TransportContext? context,
+        CancellationToken cancellationToken);
 
     private readonly SimEngine _engine;
     private readonly SimHost _host;
@@ -150,18 +150,7 @@ internal sealed class SimHttp2ClientConnection : IDisposable
         try
         {
             using var writer = new SimHttp2RequestStream((chunk, ct) => WriteDataChunksAsync(streamId, chunk, ct));
-            if (SerializeToStreamMethod is not null)
-            {
-                var task = (Task?)SerializeToStreamMethod.Invoke(content, [writer, null, CancellationToken.None]);
-                if (task is not null)
-                {
-                    await task;
-                }
-            }
-            else
-            {
-                await content.CopyToAsync(writer);
-            }
+            await SerializeToStreamAsync(content, writer, context: null, CancellationToken.None);
 
             if (!_closed)
             {

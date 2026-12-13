@@ -75,7 +75,7 @@ public static class AuditCommand
         output.WriteLine($"Faultline Audit: scanned {fileCount} file(s) in '{targetPath}'");
         if (findings.IsEmpty)
         {
-            output.WriteLine("PASS: No non-deterministic escapes (FL0001-FL0007) detected.");
+            output.WriteLine("PASS: No non-deterministic escapes or AOT/runtime-async hazards detected.");
         }
         else
         {
@@ -149,7 +149,12 @@ public static class AuditCommand
             LoadBclReferences(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-        var withAnalyzers = compilation.WithAnalyzers([new NonDeterminismAnalyzer()]);
+        var withAnalyzers = compilation.WithAnalyzers(
+        [
+            new NonDeterminismAnalyzer(),
+            new RuntimeAsyncHazardAnalyzer(),
+            new AotTrimCompatibilityAnalyzer(),
+        ]);
         var diagnostics = withAnalyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
         return ToFindings(diagnostics);
     }

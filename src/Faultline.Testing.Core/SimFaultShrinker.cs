@@ -166,16 +166,14 @@ internal static class SimFaultShrinker
 
     private static bool IsSimHostRestartPrecondition(Exception ex)
         => ex is InvalidOperationException
-           && ((ex.TargetSite is { DeclaringType: var declaringType, Name: nameof(SimHost.Restart) }
-                && declaringType == typeof(SimHost))
+           && (string.Equals(ex.Data["Faultline.SimHost.Precondition"] as string, "Restart", StringComparison.Ordinal)
                || (ex.Message.StartsWith("Host '", StringComparison.Ordinal)
                    && (ex.Message.EndsWith("' is already running.", StringComparison.Ordinal)
                        || ex.Message.EndsWith("' has no entrypoint to restart.", StringComparison.Ordinal))));
 
     private static bool IsSimHostStaleContextPrecondition(Exception ex)
         => ex is InvalidOperationException
-           && ((ex.TargetSite is { DeclaringType: var declaringType, Name: "ThrowIfStaleContext" }
-                && declaringType == typeof(SimHost))
+           && (string.Equals(ex.Data["Faultline.SimHost.Precondition"] as string, "StaleContext", StringComparison.Ordinal)
                || (ex.Message.StartsWith("Simulated host '", StringComparison.Ordinal)
                    && ex.Message.Contains("' has crashed (stale generation ", StringComparison.Ordinal)));
 

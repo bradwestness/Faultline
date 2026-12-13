@@ -157,11 +157,12 @@
           </article>
 
           <article class="card">
-            <h3>Built for .NET 10 &amp; .NET 11</h3>
+            <h3>Built for .NET 10, .NET 11 &amp; Native AOT</h3>
             <p>
               Multi-targets <code>net10.0</code> and <code>net11.0</code> (with <strong>Runtime Async</strong>
-              enabled on .NET 11), first-class <code>TimeProvider</code> &amp; <code>Guid.CreateVersion7()</code>
-              support, and zero third-party runtime dependencies in <code>Faultline</code>.
+              enabled on .NET 11), ships <code>IsAotCompatible</code>/<code>IsTrimmable</code> runtime packages,
+              <code>FL0001</code>&ndash;<code>FL0012</code> Roslyn analyzers + <code>FLW001</code>&ndash;<code>FLW003</code>
+              MSBuild guards, and zero third-party runtime dependencies in <code>Faultline</code>.
             </p>
           </article>
         </div>
@@ -178,7 +179,7 @@
         <pre class="code-block"><code><span class="tok-cm"># Install the global CLI tool</span>
 dotnet tool install -g Faultline.Tool
 
-<span class="tok-cm"># Scan any repo for non-deterministic escapes (FL0001–FL0007)</span>
+<span class="tok-cm"># Scan any repo for non-deterministic escapes &amp; AOT/runtime-async hazards (FL0001–FL0011)</span>
 dotnet fl audit ./src
 
 <span class="tok-cm"># Inspect a compiled assembly for interceptable BCL calls &amp; uncovered escapes</span>

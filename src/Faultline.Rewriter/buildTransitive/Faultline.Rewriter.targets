@@ -6,6 +6,13 @@
     <FaultlineRewriterDll Condition="'$(FaultlineRewriterDll)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\Faultline.Rewriter.dll</FaultlineRewriterDll>
   </PropertyGroup>
 
+  <Target Name="FaultlineWarnAotTrimRewriter"
+          BeforeTargets="FaultlineRewriteOutput"
+          Condition="'$(FaultlineRewriteEnabled)' == 'true' and ('$(PublishAot)' == 'true' or '$(PublishTrimmed)' == 'true')">
+    <Warning Code="FLW003"
+             Text="Faultline post-build IL rewriting is enabled on a project with PublishAot='$(PublishAot)' / PublishTrimmed='$(PublishTrimmed)'. Native AOT and IL trimming cannot safely publish assemblies rewritten with Faultline simulation hooks. Disable rewriting for publish builds with &lt;FaultlineRewriteEnabled&gt;false&lt;/FaultlineRewriteEnabled&gt; or keep Faultline.Rewriter scoped to non-AOT test projects." />
+  </Target>
+
   <Target Name="FaultlineRewriteOutput"
           AfterTargets="Build"
           Condition="'$(FaultlineRewriteEnabled)' == 'true' and Exists('$(FaultlineRewriterDll)') and Exists('$(TargetDir)Faultline.dll')">
