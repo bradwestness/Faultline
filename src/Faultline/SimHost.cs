@@ -90,8 +90,10 @@ public sealed class SimHost : IDisposable
     {
         if (SimContext.CurrentHost == this && !IsCurrentGeneration(SimContext.CurrentHostGeneration))
         {
-            throw new InvalidOperationException(
+            var ex = new InvalidOperationException(
                 $"Simulated host '{Name}' has crashed (stale generation {SimContext.CurrentHostGeneration}, current {Generation}).");
+            ex.Data["Faultline.SimHost.Precondition"] = "StaleContext";
+            throw ex;
         }
     }
 
@@ -181,12 +183,16 @@ public sealed class SimHost : IDisposable
     {
         if (IsRunning)
         {
-            throw new InvalidOperationException($"Host '{Name}' is already running.");
+            var ex = new InvalidOperationException($"Host '{Name}' is already running.");
+            ex.Data["Faultline.SimHost.Precondition"] = "Restart";
+            throw ex;
         }
 
         if (_entrypoint is null)
         {
-            throw new InvalidOperationException($"Host '{Name}' has no entrypoint to restart.");
+            var ex = new InvalidOperationException($"Host '{Name}' has no entrypoint to restart.");
+            ex.Data["Faultline.SimHost.Precondition"] = "Restart";
+            throw ex;
         }
 
         _shutdownCts.Dispose();

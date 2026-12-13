@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
     <RootNamespace>Faultline.Testing</RootNamespace>
     <Description>Test-framework-agnostic multi-seed simulation runner, chaos profiles, fault sweeping, and seed shrinking for Faultline deterministic simulation testing (compatible with xUnit v2, xUnit v3, NUnit, MSTest, and TUnit).</Description>
     <PackageTags>deterministic;simulation;testing;faultline</PackageTags>

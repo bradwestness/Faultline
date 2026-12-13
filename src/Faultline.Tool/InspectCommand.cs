@@ -48,7 +48,11 @@ public static class InspectCommand
         }
 
         var matches = ScanAssembly(assemblyPath, out _);
+        var modeReport = RuntimeAsyncModeInspector.InspectFile(assemblyPath);
         output.WriteLine($"Faultline Inspect: {Path.GetFileName(assemblyPath)} ({matches.Count} interceptable call site(s))");
+        var mixedTag = modeReport.HasMixedAsyncModes ? " [mixed-mode]" : string.Empty;
+        output.WriteLine(
+            $"  Async mode: {modeReport.Mode}{mixedTag} (runtime-async={modeReport.RuntimeAsyncMethodCount}, state-machine={modeReport.StateMachineMethodCount}, custom-builders={modeReport.CustomAsyncMethodBuilderCount}) | AOT/Trim: IsAotCompatible={modeReport.IsAotCompatible}, IsTrimmable={modeReport.IsTrimmable}");
         foreach (var match in matches)
         {
             output.WriteLine($"  {match.Caller} -> {match.Rule.SourceType}.{match.Rule.SourceMethod} => {match.Rule.TargetType}.{match.Rule.TargetMethod}");

@@ -24,14 +24,38 @@ public enum RuntimeAsyncMode
 }
 
 /// <summary>
-/// Summary of an assembly's detected async compilation mode and target framework support for runtime-async.
+/// Summary of an assembly's detected async compilation mode, target framework support for runtime-async,
+/// and Native AOT / trimming compatibility metadata.
 /// </summary>
 public sealed record RuntimeAsyncModeReport(
     string AssemblyPath,
     RuntimeAsyncMode Mode,
     bool SupportsRuntimeAsync,
     int RuntimeAsyncMethodCount,
-    int StateMachineMethodCount);
+    int StateMachineMethodCount)
+{
+    /// <summary>
+    /// Gets a value indicating whether the assembly contains both .NET 11 runtime-async methods
+    /// (<c>MethodImplAttributes.Async</c>) and classic C# <c>IAsyncStateMachine</c> methods
+    /// (for example due to custom <c>[AsyncMethodBuilder]</c> attributes or mixed compilation).
+    /// </summary>
+    public bool HasMixedAsyncModes => RuntimeAsyncMethodCount > 0 && StateMachineMethodCount > 0;
+
+    /// <summary>
+    /// Gets the number of types and methods annotated with <c>[AsyncMethodBuilder]</c>.
+    /// </summary>
+    public int CustomAsyncMethodBuilderCount { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the assembly carries <c>[AssemblyMetadata("IsAotCompatible", "True")]</c>.
+    /// </summary>
+    public bool IsAotCompatible { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the assembly carries <c>[AssemblyMetadata("IsTrimmable", "True")]</c>.
+    /// </summary>
+    public bool IsTrimmable { get; init; }
+}
 
 /// <summary>
 /// Describes a <c>runtime-async</c> compilation mode mismatch between a test assembly and a rewritten target assembly.
@@ -72,6 +96,8 @@ public static class RuntimeAsyncModeInspector
 {
     private const ushort RuntimeAsyncImplFlag = 0x2000;
     private const string AsyncStateMachineAttributeFullName = "System.Runtime.CompilerServices.AsyncStateMachineAttribute";
+    private const string AsyncMethodBuilderAttributeFullName = "System.Runtime.CompilerServices.AsyncMethodBuilderAttribute";
+    private const string AssemblyMetadataAttributeFullName = "System.Reflection.AssemblyMetadataAttribute";
     private const string TargetFrameworkAttributeFullName = "System.Runtime.Versioning.TargetFrameworkAttribute";
     private const string NetCoreAppPrefix = ".NETCoreApp,Version=v";
 
@@ -95,18 +121,29 @@ public static class RuntimeAsyncModeInspector
 
         var runtimeAsyncCount = 0;
         var stateMachineCount = 0;
+        var customBuilderCount = 0;
 
         foreach (var type in module.GetAllTypes())
         {
+            if (HasCustomAttribute(type.CustomAttributes, AsyncMethodBuilderAttributeFullName))
+            {
+                customBuilderCount++;
+            }
+
             foreach (var method in type.Methods)
             {
+                if (HasCustomAttribute(method.CustomAttributes, AsyncMethodBuilderAttributeFullName))
+                {
+                    customBuilderCount++;
+                }
+
                 if (((ushort)method.ImplAttributes & RuntimeAsyncImplFlag) != 0)
                 {
                     runtimeAsyncCount++;
                     continue;
                 }
 
-                if (HasAsyncStateMachineAttribute(method))
+                if (HasCustomAttribute(method.CustomAttributes, AsyncStateMachineAttributeFullName))
                 {
                     stateMachineCount++;
                 }
@@ -120,7 +157,13 @@ public static class RuntimeAsyncModeInspector
                 : RuntimeAsyncMode.Unknown;
 
         var supportsRuntimeAsync = runtimeAsyncCount > 0 || TargetsNet11OrGreater(module);
-        return new RuntimeAsyncModeReport(assemblyPath, mode, supportsRuntimeAsync, runtimeAsyncCount, stateMachineCount);
+        var (isAotCompatible, isTrimmable) = ReadAotTrimMetadata(module);
+        return new RuntimeAsyncModeReport(assemblyPath, mode, supportsRuntimeAsync, runtimeAsyncCount, stateMachineCount)
+        {
+            CustomAsyncMethodBuilderCount = customBuilderCount,
+            IsAotCompatible = isAotCompatible,
+            IsTrimmable = isTrimmable,
+        };
     }
 
     /// <summary>
@@ -193,17 +236,55 @@ public static class RuntimeAsyncModeInspector
             target.Mode);
     }
 
-    private static bool HasAsyncStateMachineAttribute(MethodDefinition method)
+    private static bool HasCustomAttribute(IList<CustomAttribute> attributes, string fullName)
     {
-        foreach (var attribute in method.CustomAttributes)
+        foreach (var attribute in attributes)
         {
-            if (attribute.Constructor?.DeclaringType?.FullName == AsyncStateMachineAttributeFullName)
+            if (attribute.Constructor?.DeclaringType?.FullName == fullName)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static (bool IsAotCompatible, bool IsTrimmable) ReadAotTrimMetadata(ModuleDefinition module)
+    {
+        if (module.Assembly is null)
+        {
+            return (false, false);
+        }
+
+        var isAotCompatible = false;
+        var isTrimmable = false;
+
+        foreach (var attribute in module.Assembly.CustomAttributes)
+        {
+            if (attribute.Constructor?.DeclaringType?.FullName != AssemblyMetadataAttributeFullName
+                || attribute.Signature is not { FixedArguments.Count: >= 2 })
+            {
+                continue;
+            }
+
+            var key = attribute.Signature.FixedArguments[0].Element?.ToString();
+            var value = attribute.Signature.FixedArguments[1].Element?.ToString();
+            if (!string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(key, "IsAotCompatible", StringComparison.OrdinalIgnoreCase))
+            {
+                isAotCompatible = true;
+            }
+            else if (string.Equals(key, "IsTrimmable", StringComparison.OrdinalIgnoreCase))
+            {
+                isTrimmable = true;
+            }
+        }
+
+        return (isAotCompatible, isTrimmable);
     }
 
     private static bool TargetsNet11OrGreater(ModuleDefinition module)

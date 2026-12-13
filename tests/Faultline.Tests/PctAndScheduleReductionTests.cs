@@ -3,6 +3,7 @@ using Faultline.TestSubject;
 
 namespace Faultline.Tests;
 
+[Collection("EnvVarTests")]
 public sealed class PctAndScheduleReductionTests
 {
     [Fact]

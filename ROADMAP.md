@@ -4,12 +4,12 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Now
 
-- **Post-`1.0.0` stability & ecosystem feedback** — Track and address real-world adoption findings, additional BCL interception requests, and performance optimizations without breaking the `1.x` public API.
+- **Post-`2.0.0` stability & ecosystem feedback** — Track and address real-world adoption findings, additional BCL interception requests, and performance optimizations without breaking public APIs.
 
 ## Next
 
-- **Native AOT / Trimming & Runtime-Async Diagnostics** — Expand `Faultline.Analyzers` and `Faultline.Rewriter` support as `.NET 11` runtime-async evolves.
+- **CLI Fault-Matrix Runner & Coverage-Guided Fuzzing** — Surface `ExploreFaultMatrix` filtering (`--fault-case` / `--schedule`) in `Faultline.Tool` and explore trace-coverage-guided schedule prioritization for long-horizon distributed-protocol campaigns.
 
 ## Later
 
-- **CLI Fault-Matrix Runner & Coverage-Guided Fuzzing** — Surface `ExploreFaultMatrix` filtering (`--fault-case` / `--schedule`) in `Faultline.Tool` and explore trace-coverage-guided schedule prioritization for long-horizon distributed-protocol campaigns.
+- **Roslyn IDE Code Fixes (`Faultline.CodeFixes`)** — Ship quick-fixes for common analyzer findings (converting `Thread.Sleep` → `await Task.Delay`, removing `TaskCreationOptions.RunContinuationsAsynchronously` in `FL0008`, converting sync-over-async `FL0010` to `await`, and opting publish targets out of rewriting on `FL0012`).
