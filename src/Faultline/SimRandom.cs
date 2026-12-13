@@ -10,13 +10,22 @@ namespace Faultline;
 /// </summary>
 public sealed class SimRandom
 {
+    private readonly SimEngine? _engine;
+    private readonly long _resourceKey;
     private ulong _s0;
     private ulong _s1;
     private ulong _s2;
     private ulong _s3;
 
     public SimRandom(ulong seed)
+        : this(seed, engine: null, resourceKey: 0)
     {
+    }
+
+    internal SimRandom(ulong seed, SimEngine? engine, long resourceKey)
+    {
+        _engine = engine;
+        _resourceKey = resourceKey;
         Seed = seed;
         var state = seed;
         _s0 = SplitMix64(ref state);
@@ -29,6 +38,8 @@ public sealed class SimRandom
 
     public ulong NextUInt64()
     {
+        _engine?.RecordResourceAccess(_resourceKey, isWrite: true);
+
         var result = BitOperations.RotateLeft(_s1 * 5, 7) * 9;
         var t = _s1 << 17;
 
@@ -130,6 +141,8 @@ public sealed class SimRandom
     /// Creates an independent deterministic child PRNG seeded from this generator.
     /// </summary>
     public SimRandom Fork() => new(NextUInt64());
+
+    internal SimRandom Fork(SimEngine engine, long resourceKey) => new(NextUInt64(), engine, resourceKey);
 
     private ulong NextUInt64Below(ulong maxExclusive)
     {

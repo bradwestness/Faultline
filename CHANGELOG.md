@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Probabilistic Concurrency Testing (PCT), Dynamic Partial-Order Reduction (DPOR), & Hybrid Schedule Exploration:** Extended `SimRunner.ExploreSchedules` and `SimWorld` with:
+  - **PCT Priority-Change Depth Scheduling (`SimScheduleSearchStrategy.ProbabilisticConcurrencyTesting`, `SimPctOptions`, `SimWorldOptions.Pct`):** Burckhardt et al. (ASPLOS 2010) priority-change scheduler assigning deterministic random priorities per logical execution lane, lowering the active lane's priority at `PriorityChangeDepth - 1` dynamically calibrated decision points, and recording every non-default choice into a standard replayable `SimScheduleId` (with opt-in `:r` repeated sync-preemption flag, preserving 100% `1.x` `s<seed>:p<k>@...` single-shot replay compatibility) on `SimWorld.ExecutedSchedule`.
+  - **Dynamic Partial-Order Reduction (DPOR) & Sleep Sets (`SimScheduleReductionMode.DynamicPartialOrder` / `Aggressive`, `SimWorldOptions.TrackScheduleDependencies`, `SimScheduleDependencyReport`, `SimScheduleStepSummary`, `Sim.RecordSharedAccess`):** Tracks per-step dependencies across `Sim.Yield()` preemption points, `SimNetwork` topology/partitions/TCP/UDP/streams, `SimFileSystem` paths & crash loss, `SemaphoreSlim`, `System.Threading.Timer`/`ITimer`, `SimHost.Crash()`/`Restart()`, `SimRandom` draws, cross-lane wakeups, and explicit `Sim.RecordSharedAccess(...)` markers to prune commutative interleavings and report `PrunedBranches` without missing real races.
+  - **Adaptive Hybrid Portfolio Search (`SimScheduleSearchStrategy.Hybrid`, `HybridBoundedShare`):** Runs bounded-preemption search (with optional DPOR) first and seamlessly switches to PCT for the remaining `MaxSchedules` budget when large concurrent state spaces hit the bounded cap.
+  - **Type Forwards:** Forwarded `SimScheduleSearchStrategy` and `SimScheduleReductionMode` through `Faultline.Testing` alongside additive `init` telemetry properties (`Strategy`, `Reduction`, `PrunedBranches`, `PctTrialsExecuted`, `PriorityChangeDepth`) on `SimScheduleExplorationResult` (preserving the 6-argument `1.x` constructor and `Deconstruct`).
+
 ## [1.6.2] - 2026-12-05
 
 ### Added

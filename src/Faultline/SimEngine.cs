@@ -6,27 +6,17 @@ namespace Faultline;
 /// </summary>
 public sealed class SimEngine
 {
-    private readonly record struct ReadyItem(SimHost? Host, int HostGeneration, Action Callback);
-    private readonly record struct TimedEvent(SimHost? Host, int HostGeneration, Action Callback, SimEventHandle Handle);
-    private readonly record struct EventKey(long TimestampTicks, long SequenceId) : IComparable<EventKey>
-    {
-        public int CompareTo(EventKey other)
-        {
-            var cmp = TimestampTicks.CompareTo(other.TimestampTicks);
-            return cmp != 0 ? cmp : SequenceId.CompareTo(other.SequenceId);
-        }
-    }
-
     private readonly SimWorldOptions _options;
-    private readonly List<ReadyItem> _readyQueue = [];
+    private readonly List<SimReadyItem> _readyQueue = [];
     private readonly List<Func<bool>> _pendingWaiterDrainers = [];
-    private readonly PriorityQueue<TimedEvent, EventKey> _eventQueue = new();
+    private readonly PriorityQueue<SimTimedEvent, SimEventKey> _eventQueue = new();
     private readonly SimSynchronizationContext _syncContext;
     private readonly SimTaskScheduler _taskScheduler;
     private readonly TaskFactory _taskFactory;
     private readonly SimLivenessCoordinator _liveness;
-    private readonly SimScheduleController? _scheduleController;
+    private readonly SimScheduleDispatcher _dispatcher;
     private long _nextSequenceId;
+    private int _nextLaneId = 1;
     private int _pendingTimerCount;
     private int _pendingIoCount;
     private int _syncPreemptionDepth;
@@ -37,10 +27,10 @@ public sealed class SimEngine
         _options = options;
         StartTime = options.StartTime;
         CurrentTime = options.StartTime;
-        Random = new SimRandom(options.Seed);
+        Random = new SimRandom(options.Seed, this, SimResourceKeys.SharedRandom);
         Clock = new SimClock(this, host: null);
         Trace = options.EnableTracing ? new SimTrace(options.TraceCapacity) : null;
-        _syncContext = new SimSynchronizationContext(this);
+        _syncContext = new SimSynchronizationContext(this, pinnedHost: null, pinnedGeneration: 0, pinnedLaneId: 1, hasPinnedHost: true);
         _taskScheduler = new SimTaskScheduler(this);
         _taskFactory = new TaskFactory(
             CancellationToken.None,
@@ -48,9 +38,7 @@ public sealed class SimEngine
             TaskContinuationOptions.None,
             _taskScheduler);
         _liveness = new SimLivenessCoordinator(this);
-        _scheduleController = options.Schedule is { } schedule
-            ? new SimScheduleController(this, schedule)
-            : null;
+        _dispatcher = new SimScheduleDispatcher(this, options, _syncContext);
         AwaitFaults = new SimAwaitFaultController(this);
     }
 
@@ -80,32 +68,49 @@ public sealed class SimEngine
 
     public bool IsQuiescent => _readyQueue.Count == 0 && _pendingIoCount == 0;
 
-    public SimScheduleId? ActiveSchedule => _scheduleController?.Schedule;
+    public SimScheduleId? ActiveSchedule => _dispatcher.ActiveSchedule;
 
-    public IReadOnlyList<SimScheduleDecisionPoint> ObservedDecisionPoints
-        => _scheduleController?.ObservedPoints ?? [];
+    public SimScheduleId? ExecutedSchedule => _dispatcher.ExecutedSchedule;
+
+    public IReadOnlyList<SimScheduleDecisionPoint> ObservedDecisionPoints => _dispatcher.ObservedDecisionPoints;
+
+    public SimScheduleDependencyReport? ScheduleDependencies => _dispatcher.BuildDependencyReport();
 
     internal SimWorld? World { get; set; }
 
-    internal void RecordTrace(string? hostName, string category, string detail)
-        => Trace?.Record(StepCount, CurrentTime, hostName, category, detail);
+    internal bool IsTrackingDependencies => _dispatcher.IsTrackingDependencies;
+
+    internal int AllocateLaneId() => ++_nextLaneId;
+
+    internal long AllocateResourceId() => _dispatcher.AllocateResourceId();
+
+    internal long GetOrAssignObjectResourceId(object instance) => _dispatcher.GetOrAssignObjectResourceId(instance);
+
+    internal void RecordResourceAccess(long resourceKey, bool isWrite) => _dispatcher.RecordResourceAccess(resourceKey, isWrite);
+
+    internal void RecordCustomResourceAccess(string resourceName, bool isWrite) => _dispatcher.RecordResourceAccess(SimResourceKeys.ForCustom(resourceName), isWrite);
+
+    internal void RecordTrace(string? hostName, string category, string detail) => Trace?.Record(StepCount, CurrentTime, hostName, category, detail);
 
     internal TaskScheduler TaskScheduler => _taskScheduler;
 
-    internal SimSynchronizationContext CreateHostSyncContext(SimHost host, int generation)
-        => new(this, host, generation);
+    internal SimSynchronizationContext CreateHostSyncContext(SimHost host, int generation) => new(this, host, generation);
 
-    internal void EnqueueReady(SimHost? host, Action callback)
-        => EnqueueReady(host, ResolveHostGeneration(host), callback);
+    internal void EnqueueReady(SimHost? host, Action callback) => EnqueueReady(host, ResolveHostGeneration(host), SimContext.CurrentLaneId, callback);
 
-    internal void EnqueueReady(SimHost? host, int hostGeneration, Action callback)
+    internal void EnqueueReady(SimHost? host, int hostGeneration, Action callback) => EnqueueReady(host, hostGeneration, SimContext.CurrentLaneId, callback);
+
+    internal void EnqueueReady(SimHost? host, int hostGeneration, int laneId, Action callback, SimSynchronizationContext? syncContext = null)
     {
         if (host is not null && !host.IsCurrentGeneration(hostGeneration))
         {
             return;
         }
 
-        _readyQueue.Add(new ReadyItem(host, hostGeneration, callback));
+        _dispatcher.RecordWorkEnqueued();
+        _dispatcher.RecordLaneWakeup(laneId);
+        var resolvedSyncCtx = syncContext ?? SimScheduleDispatcher.CaptureMatchingSyncContext(host, hostGeneration, laneId);
+        _readyQueue.Add(new SimReadyItem(host, hostGeneration, laneId, callback, resolvedSyncCtx));
     }
 
     internal int DropHostWork(SimHost host, int crashedGeneration)
@@ -128,7 +133,7 @@ public sealed class SimEngine
                 && timedEvent.HostGeneration == crashedGeneration
                 && timedEvent.Handle.TryConsume())
             {
-                DecrementPending(timedEvent.Handle.Kind);
+                AdjustPending(timedEvent.Handle.Kind, -1);
                 dropped++;
             }
         }
@@ -150,14 +155,16 @@ public sealed class SimEngine
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
 
         var hostGeneration = ResolveHostGeneration(host);
+        var laneId = SimContext.CurrentLaneId;
         if (host is not null && !host.IsCurrentGeneration(hostGeneration))
         {
             return null;
         }
 
+        var currentSyncCtx = SimScheduleDispatcher.CaptureMatchingSyncContext(host, hostGeneration, laneId);
         if (delay == TimeSpan.Zero)
         {
-            EnqueueReady(host, hostGeneration, callback);
+            EnqueueReady(host, hostGeneration, laneId, callback, currentSyncCtx);
             return null;
         }
 
@@ -167,8 +174,14 @@ public sealed class SimEngine
             : CurrentTime.UtcTicks + delay.Ticks;
         var seq = ++_nextSequenceId;
         var handle = new SimEventHandle(kind);
-        IncrementPending(kind);
-        _eventQueue.Enqueue(new TimedEvent(host, hostGeneration, callback, handle), new EventKey(fireAt, seq));
+        if (!_options.CoalesceSimultaneousTimers)
+        {
+            _dispatcher.RecordResourceAccess(SimResourceKeys.ForTimerSlot(fireAt), isWrite: true);
+        }
+
+        _dispatcher.RecordWorkEnqueued();
+        AdjustPending(kind, +1);
+        _eventQueue.Enqueue(new SimTimedEvent(host, hostGeneration, laneId, callback, handle, currentSyncCtx), new SimEventKey(fireAt, seq));
         return handle;
     }
 
@@ -176,7 +189,7 @@ public sealed class SimEngine
     {
         if (handle is not null && handle.TryConsume())
         {
-            DecrementPending(handle.Kind);
+            AdjustPending(handle.Kind, -1);
         }
     }
 
@@ -268,24 +281,21 @@ public sealed class SimEngine
     public Task StartHostTask(SimHost? host, Func<Task> action)
     {
         var tcs = new TaskCompletionSource();
-        EnqueueReady(host, () =>
+        EnqueueHostTask(host, async () =>
         {
-            _ = _taskFactory.StartNew(async () =>
+            try
             {
-                try
-                {
-                    await action();
-                    CompleteDeterministically(() => tcs.TrySetResult());
-                }
-                catch (OperationCanceledException oce)
-                {
-                    CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
-                }
-                catch (Exception ex)
-                {
-                    CompleteDeterministically(() => tcs.TrySetException(ex));
-                }
-            }).Unwrap();
+                await action();
+                CompleteDeterministically(() => tcs.TrySetResult());
+            }
+            catch (OperationCanceledException oce)
+            {
+                CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
+            }
+            catch (Exception ex)
+            {
+                CompleteDeterministically(() => tcs.TrySetException(ex));
+            }
         });
         return tcs.Task;
     }
@@ -293,26 +303,30 @@ public sealed class SimEngine
     public Task<T> StartHostTask<T>(SimHost? host, Func<Task<T>> action)
     {
         var tcs = new TaskCompletionSource<T>();
-        EnqueueReady(host, () =>
+        EnqueueHostTask(host, async () =>
         {
-            _ = _taskFactory.StartNew(async () =>
+            try
             {
-                try
-                {
-                    var result = await action();
-                    CompleteDeterministically(() => tcs.TrySetResult(result));
-                }
-                catch (OperationCanceledException oce)
-                {
-                    CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
-                }
-                catch (Exception ex)
-                {
-                    CompleteDeterministically(() => tcs.TrySetException(ex));
-                }
-            }).Unwrap();
+                var result = await action();
+                CompleteDeterministically(() => tcs.TrySetResult(result));
+            }
+            catch (OperationCanceledException oce)
+            {
+                CompleteDeterministically(() => tcs.TrySetCanceled(oce.CancellationToken));
+            }
+            catch (Exception ex)
+            {
+                CompleteDeterministically(() => tcs.TrySetException(ex));
+            }
         });
         return tcs.Task;
+    }
+
+    private void EnqueueHostTask(SimHost? host, Func<Task> runner)
+    {
+        var laneId = AllocateLaneId();
+        var hostGeneration = ResolveHostGeneration(host);
+        EnqueueReady(host, hostGeneration, laneId, () => _ = _taskFactory.StartNew(runner).Unwrap(), _dispatcher.CreateLaneSyncContext(host, hostGeneration, laneId));
     }
 
     public void Run(Func<Task> scenario)
@@ -329,13 +343,14 @@ public sealed class SimEngine
     private T RunInternal<T>(Func<Task<T>> scenario)
     {
         var previousSyncCtx = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(_syncContext);
+        const int rootLaneId = 1;
+        SynchronizationContext.SetSynchronizationContext(_dispatcher.RootSyncContext);
 
         try
         {
-            _scheduleController?.RecordStart();
+            _dispatcher.RecordStart();
             Task<T> rootTask;
-            using (SimContext.Enter(this, host: null))
+            using (SimContext.Enter(this, host: null, hostGeneration: 0, laneId: rootLaneId))
             {
                 rootTask = _taskFactory.StartNew(scenario).Unwrap();
             }
@@ -377,21 +392,8 @@ public sealed class SimEngine
 
         DrainPendingWaiters();
 
-        while (_readyQueue.Count > 0)
+        if (ExecuteNextReadyItem())
         {
-            var index = SelectReadyIndex();
-            var item = _readyQueue[index];
-            _readyQueue.RemoveAt(index);
-
-            if (item.Host is not null && !item.Host.IsCurrentGeneration(item.HostGeneration))
-            {
-                continue;
-            }
-
-            StepCount++;
-            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
-            DrainPendingWaiters();
-            _liveness.EvaluateProgressWatchers();
             return true;
         }
 
@@ -410,9 +412,9 @@ public sealed class SimEngine
             return 0;
         }
 
-        if (_scheduleController is not null)
+        if (_dispatcher.HasController)
         {
-            return _scheduleController.Choose(_readyQueue.Count, isSyncPreemption: false);
+            return _dispatcher.ChooseReadyIndex(_readyQueue);
         }
 
         return _options.SchedulingPolicy == SimSchedulingPolicy.RandomInterleaving
@@ -429,7 +431,7 @@ public sealed class SimEngine
                 continue;
             }
 
-            DecrementPending(timedEvent.Handle.Kind);
+            AdjustPending(timedEvent.Handle.Kind, -1);
 
             if (timedEvent.Host is not null && !timedEvent.Host.IsCurrentGeneration(timedEvent.HostGeneration))
             {
@@ -453,15 +455,13 @@ public sealed class SimEngine
 
             if (_options.CoalesceSimultaneousTimers)
             {
-                _readyQueue.Add(new ReadyItem(timedEvent.Host, timedEvent.HostGeneration, timedEvent.Callback));
+                _readyQueue.Add(new SimReadyItem(timedEvent.Host, timedEvent.HostGeneration, timedEvent.LaneId, timedEvent.Callback, timedEvent.SyncContext));
                 PromoteDueTimersAt(key.TimestampTicks);
                 return ExecuteNextReadyItem();
             }
 
             StepCount++;
-            ExecuteWithContext(timedEvent.Host, timedEvent.HostGeneration, timedEvent.Callback);
-            DrainPendingWaiters();
-            _liveness.EvaluateProgressWatchers();
+            ExecuteStep(timedEvent.Host, timedEvent.HostGeneration, timedEvent.LaneId, timedEvent.Callback, isTimerStep: true, syncContext: timedEvent.SyncContext);
             return true;
         }
 
@@ -478,13 +478,13 @@ public sealed class SimEngine
                 continue;
             }
 
-            DecrementPending(nextEvent.Handle.Kind);
+            AdjustPending(nextEvent.Handle.Kind, -1);
             if (nextEvent.Host is not null && !nextEvent.Host.IsCurrentGeneration(nextEvent.HostGeneration))
             {
                 continue;
             }
 
-            _readyQueue.Add(new ReadyItem(nextEvent.Host, nextEvent.HostGeneration, nextEvent.Callback));
+            _readyQueue.Add(new SimReadyItem(nextEvent.Host, nextEvent.HostGeneration, nextEvent.LaneId, nextEvent.Callback, nextEvent.SyncContext));
         }
     }
 
@@ -502,9 +502,7 @@ public sealed class SimEngine
             }
 
             StepCount++;
-            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
-            DrainPendingWaiters();
-            _liveness.EvaluateProgressWatchers();
+            ExecuteStep(item.Host, item.HostGeneration, item.LaneId, item.Callback, syncContext: item.SyncContext);
             return true;
         }
 
@@ -523,19 +521,27 @@ public sealed class SimEngine
 
     internal void PreemptSync()
     {
+        _dispatcher.RecordSyncPreemptionTouch();
         if (_syncLockHoldDepth > 0 || _readyQueue.Count == 0 || _syncPreemptionDepth >= _options.MaxSyncPreemptionDepth)
         {
             return;
         }
 
-        if (_scheduleController is not null)
+        if (_dispatcher.HasController)
         {
-            var choice = _scheduleController.Choose(_readyQueue.Count + 1, isSyncPreemption: true);
-            if (choice > 0)
+            do
             {
+                var choice = _dispatcher.ChooseSyncPreemption(_readyQueue);
+                if (choice == 0)
+                {
+                    break;
+                }
+
                 ExecutePreemptiveStep(index: choice - 1);
             }
-
+            while (_dispatcher.AllowRepeatedSyncPreemptions
+                && _readyQueue.Count > 0
+                && _syncPreemptionDepth < _options.MaxSyncPreemptionDepth);
             return;
         }
 
@@ -581,9 +587,7 @@ public sealed class SimEngine
         _syncPreemptionDepth++;
         try
         {
-            ExecuteWithContext(item.Host, item.HostGeneration, item.Callback);
-            DrainPendingWaiters();
-            _liveness.EvaluateProgressWatchers();
+            ExecuteStep(item.Host, item.HostGeneration, item.LaneId, item.Callback, isSyncPreemptionStep: true, syncContext: item.SyncContext);
         }
         finally
         {
@@ -602,20 +606,33 @@ public sealed class SimEngine
         }
     }
 
-    internal void ExecuteWithContext(SimHost? host, Action callback)
-        => ExecuteWithContext(host, ResolveHostGeneration(host), callback);
+    internal void ExecuteWithoutStep(SimHost? host, Action callback)
+        => RunInContext(host, ResolveHostGeneration(host), SimContext.CurrentLaneId, callback, syncContext: null);
 
-    internal void ExecuteWithContext(SimHost? host, int hostGeneration, Action callback)
+    private void ExecuteStep(SimHost? host, int hostGeneration, int laneId, Action callback, bool isSyncPreemptionStep = false, bool isTimerStep = false, SimSynchronizationContext? syncContext = null)
+    {
+        var previousStep = _dispatcher.BeginStep(laneId, host?.HostId ?? 0, CurrentTime.UtcTicks, isSyncPreemptionStep, isTimerStep);
+        try
+        {
+            RunInContext(host, hostGeneration, laneId, callback, syncContext);
+            DrainPendingWaiters();
+            _liveness.EvaluateProgressWatchers();
+        }
+        finally
+        {
+            _dispatcher.EndStep(previousStep);
+        }
+    }
+
+    private void RunInContext(SimHost? host, int hostGeneration, int laneId, Action callback, SimSynchronizationContext? syncContext)
     {
         var previousSyncCtx = SynchronizationContext.Current;
         var previousLockHoldDepth = _syncLockHoldDepth;
-        SynchronizationContext.SetSynchronizationContext(host?.SyncContext ?? _syncContext);
+        SynchronizationContext.SetSynchronizationContext(_dispatcher.ResolveLaneSyncContext(host, hostGeneration, laneId, syncContext));
         try
         {
-            using (SimContext.Enter(this, host, hostGeneration))
-            {
-                callback();
-            }
+            using var _ = SimContext.Enter(this, host, hostGeneration, laneId);
+            callback();
         }
         finally
         {
@@ -625,16 +642,7 @@ public sealed class SimEngine
     }
 
     private static int ResolveHostGeneration(SimHost? host)
-    {
-        if (host is null)
-        {
-            return 0;
-        }
-
-        return SimContext.CurrentHost == host
-            ? SimContext.CurrentHostGeneration
-            : host.Generation;
-    }
+        => host is null ? 0 : SimContext.CurrentHost == host ? SimContext.CurrentHostGeneration : host.Generation;
 
     /// <summary>
     /// Completes a TaskCompletionSource with <see cref="SynchronizationContext.Current"/> temporarily
@@ -656,27 +664,15 @@ public sealed class SimEngine
         }
     }
 
-    private void IncrementPending(SimEventKind kind)
+    private void AdjustPending(SimEventKind kind, int delta)
     {
         if (kind == SimEventKind.Timer)
         {
-            _pendingTimerCount++;
+            _pendingTimerCount += delta;
         }
         else if (kind == SimEventKind.Io)
         {
-            _pendingIoCount++;
-        }
-    }
-
-    private void DecrementPending(SimEventKind kind)
-    {
-        if (kind == SimEventKind.Timer)
-        {
-            _pendingTimerCount--;
-        }
-        else if (kind == SimEventKind.Io)
-        {
-            _pendingIoCount--;
+            _pendingIoCount += delta;
         }
     }
 }

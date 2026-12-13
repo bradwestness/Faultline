@@ -246,7 +246,7 @@ internal sealed class SimLivenessCoordinator(SimEngine engine)
         var result = false;
         Exception? caught = null;
 
-        engine.ExecuteWithContext(watcher.Host, () =>
+        engine.ExecuteWithoutStep(watcher.Host, () =>
         {
             try
             {

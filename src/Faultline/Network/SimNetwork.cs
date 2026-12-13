@@ -10,101 +10,46 @@ namespace Faultline.Network;
 /// </summary>
 public sealed class SimNetwork
 {
-    private readonly record struct LinkKey(string From, string To);
     private readonly record struct EndpointKey(string Host, int Port);
 
     private readonly SimWorld _world;
     private readonly SimEngine _engine;
-    private readonly Dictionary<LinkKey, SimLinkConfig> _links = [];
+    private readonly SimNetworkTopology _topology;
     private readonly Dictionary<EndpointKey, SimListener> _listeners = [];
     private readonly Dictionary<EndpointKey, SimUdpSocket> _udpSockets = [];
     private readonly Dictionary<IPAddress, List<SimUdpSocket>> _multicastGroups = [];
     private readonly Dictionary<string, int> _nextEphemeralPort = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _isolatedHosts = new(StringComparer.Ordinal);
 
     internal SimNetwork(SimWorld world, SimEngine engine)
     {
         _world = world;
         _engine = engine;
+        _topology = new SimNetworkTopology(engine);
     }
 
-    public SimLinkConfig DefaultLink { get; } = new();
+    public SimLinkConfig DefaultLink => _topology.DefaultLink;
 
-    public void Partition(string hostA, string hostB)
-    {
-        PartitionOneWay(hostA, hostB);
-        PartitionOneWay(hostB, hostA);
-    }
+    public void Partition(string hostA, string hostB) => _topology.Partition(hostA, hostB);
 
-    public void PartitionOneWay(string fromHost, string toHost)
-    {
-        GetOrCreateLink(fromHost, toHost).IsPartitioned = true;
-        _engine.RecordTrace(null, "net", $"partition {fromHost} -> {toHost}");
-    }
+    public void PartitionOneWay(string fromHost, string toHost) => _topology.PartitionOneWay(fromHost, toHost);
 
-    public void Isolate(string host)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(host);
-        _isolatedHosts.Add(host);
-        _engine.RecordTrace(host, "net", "isolated");
-    }
+    public void Isolate(string host) => _topology.Isolate(host);
 
-    public void Heal(string hostA, string hostB)
-    {
-        _isolatedHosts.Remove(hostA);
-        _isolatedHosts.Remove(hostB);
-        if (_links.TryGetValue(new LinkKey(hostA, hostB), out var ab))
-        {
-            ab.IsPartitioned = false;
-        }
+    public void Heal(string hostA, string hostB) => _topology.Heal(hostA, hostB);
 
-        if (_links.TryGetValue(new LinkKey(hostB, hostA), out var ba))
-        {
-            ba.IsPartitioned = false;
-        }
-
-        _engine.RecordTrace(null, "net", $"healed {hostA} <-> {hostB}");
-    }
-
-    public void HealAll()
-    {
-        _isolatedHosts.Clear();
-        foreach (var link in _links.Values)
-        {
-            link.IsPartitioned = false;
-        }
-
-        _engine.RecordTrace(null, "net", "healed all partitions");
-    }
+    public void HealAll() => _topology.HealAll();
 
     public void SetLatency(string fromHost, string toHost, TimeSpan minLatency, TimeSpan maxLatency)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(minLatency, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxLatency, minLatency);
-        var link = GetOrCreateLink(fromHost, toHost);
-        link.MinLatency = minLatency;
-        link.MaxLatency = maxLatency;
-    }
+        => _topology.SetLatency(fromHost, toHost, minLatency, maxLatency);
 
     public void SetDropRate(string fromHost, string toHost, double probability)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(probability);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(probability, 1.0);
-        GetOrCreateLink(fromHost, toHost).PacketDropProbability = probability;
-    }
+        => _topology.SetDropRate(fromHost, toHost, probability);
 
     public void SetDuplicateRate(string fromHost, string toHost, double probability)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(probability);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(probability, 1.0);
-        GetOrCreateLink(fromHost, toHost).PacketDuplicateProbability = probability;
-    }
+        => _topology.SetDuplicateRate(fromHost, toHost, probability);
 
     public void SetBandwidth(string fromHost, string toHost, long bytesPerSecond)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(bytesPerSecond);
-        GetOrCreateLink(fromHost, toHost).BandwidthBytesPerSecond = bytesPerSecond;
-    }
+        => _topology.SetBandwidth(fromHost, toHost, bytesPerSecond);
 
     public SimUdpSocket BindUdp(SimHost host, int port)
     {
@@ -112,7 +57,13 @@ public sealed class SimNetwork
         ArgumentOutOfRangeException.ThrowIfNegative(port);
         EnsureHostActive(host);
 
+        if (port == 0)
+        {
+            _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(host.HostId, 0), isWrite: true);
+        }
+
         var boundPort = port == 0 ? AllocateEphemeralUdpPort(host.Name) : port;
+        _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(host.HostId, boundPort), isWrite: true);
         var key = new EndpointKey(host.Name, boundPort);
         if (_udpSockets.ContainsKey(key))
         {
@@ -132,6 +83,7 @@ public sealed class SimNetwork
             throw new SocketException((int)SocketError.InvalidArgument);
         }
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForMulticast(multicastAddress), isWrite: true);
         if (!_multicastGroups.TryGetValue(multicastAddress, out var members))
         {
             members = [];
@@ -147,6 +99,7 @@ public sealed class SimNetwork
 
     internal void DropMulticastGroup(SimUdpSocket socket, IPAddress multicastAddress)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForMulticast(multicastAddress), isWrite: true);
         if (_multicastGroups.TryGetValue(multicastAddress, out var members))
         {
             if (members.Remove(socket))
@@ -176,11 +129,18 @@ public sealed class SimNetwork
             return;
         }
 
-        if (!_world.Hosts.TryGetValue(resolvedTarget, out var targetHost) || !targetHost.IsRunning)
+        if (!_world.Hosts.TryGetValue(resolvedTarget, out var targetHost))
         {
             return;
         }
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForHostLifecycle(targetHost.HostId), isWrite: false);
+        if (!targetHost.IsRunning)
+        {
+            return;
+        }
+
+        _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(targetHost.HostId, targetPort), isWrite: true);
         if (!_udpSockets.TryGetValue(new EndpointKey(resolvedTarget, targetPort), out var targetSocket) || !targetSocket.IsOpen)
         {
             return;
@@ -191,10 +151,14 @@ public sealed class SimNetwork
 
     internal void UnbindUdp(SimUdpSocket socket)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(socket.HostId, socket.Port), isWrite: true);
         _udpSockets.Remove(new EndpointKey(socket.HostName, socket.Port));
-        foreach (var members in _multicastGroups.Values)
+        foreach (var (address, members) in _multicastGroups)
         {
-            members.Remove(socket);
+            if (members.Remove(socket))
+            {
+                _engine.RecordResourceAccess(SimResourceKeys.ForMulticast(address), isWrite: true);
+            }
         }
     }
 
@@ -205,6 +169,7 @@ public sealed class SimNetwork
         int targetPort,
         ReadOnlyMemory<byte> payload)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForMulticast(multicastAddress), isWrite: true);
         if (!_multicastGroups.TryGetValue(multicastAddress, out var members) || members.Count == 0)
         {
             return;
@@ -244,34 +209,32 @@ public sealed class SimNetwork
         ReadOnlyMemory<byte> payload)
     {
         var copy = ImmutableArray.Create(payload.Span);
+        EnqueueDatagramTimer(fromHost, fromPort, targetHost, targetSocket, copy);
+        if (ShouldDuplicatePacket(fromHost.Name, targetHost.Name))
+        {
+            EnqueueDatagramTimer(fromHost, fromPort, targetHost, targetSocket, copy);
+        }
+    }
+
+    private void EnqueueDatagramTimer(
+        SimHost fromHost,
+        int fromPort,
+        SimHost targetHost,
+        SimUdpSocket targetSocket,
+        ImmutableArray<byte> copy)
+    {
         var delay = SampleDeliveryDelay(fromHost.Name, targetHost.Name, copy.Length);
         _engine.ScheduleTimer(
             delay,
             targetHost,
             () =>
             {
-                if (targetHost.IsRunning && targetSocket.IsOpen)
+                if (targetHost.IsRunning)
                 {
                     targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
                 }
             },
             SimEventKind.Io);
-
-        if (ShouldDuplicatePacket(fromHost.Name, targetHost.Name))
-        {
-            var dupDelay = SampleDeliveryDelay(fromHost.Name, targetHost.Name, copy.Length);
-            _engine.ScheduleTimer(
-                dupDelay,
-                targetHost,
-                () =>
-                {
-                    if (targetHost.IsRunning && targetSocket.IsOpen)
-                    {
-                        targetSocket.Deliver(new SimDatagram(fromHost.Name, fromPort, copy));
-                    }
-                },
-                SimEventKind.Io);
-        }
     }
 
     private int AllocateEphemeralUdpPort(string hostName)
@@ -305,20 +268,7 @@ public sealed class SimNetwork
         return false;
     }
 
-    public bool IsBlocked(string fromHost, string toHost)
-    {
-        if (string.Equals(fromHost, toHost, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        if (_isolatedHosts.Contains(fromHost) || _isolatedHosts.Contains(toHost))
-        {
-            return true;
-        }
-
-        return _links.TryGetValue(new LinkKey(fromHost, toHost), out var link) && link.IsPartitioned;
-    }
+    public bool IsBlocked(string fromHost, string toHost) => _topology.IsBlocked(fromHost, toHost);
 
     public SimListener Listen(SimHost host, int port)
     {
@@ -326,6 +276,7 @@ public sealed class SimNetwork
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(port, 0);
         EnsureHostActive(host);
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(host.HostId, port), isWrite: true);
         var key = new EndpointKey(host.Name, port);
         if (_listeners.ContainsKey(key))
         {
@@ -358,11 +309,18 @@ public sealed class SimNetwork
             throw new SocketException((int)SocketError.HostUnreachable);
         }
 
-        if (!_world.Hosts.TryGetValue(resolvedHostName, out var targetHost) || !targetHost.IsRunning)
+        if (!_world.Hosts.TryGetValue(resolvedHostName, out var targetHost))
         {
             throw new SocketException((int)SocketError.ConnectionRefused);
         }
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForHostLifecycle(targetHost.HostId), isWrite: false);
+        if (!targetHost.IsRunning)
+        {
+            throw new SocketException((int)SocketError.ConnectionRefused);
+        }
+
+        _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(targetHost.HostId, port), isWrite: true);
         if (!_listeners.TryGetValue(new EndpointKey(resolvedHostName, port), out var listener) || !listener.IsListening)
         {
             throw new SocketException((int)SocketError.ConnectionRefused);
@@ -404,46 +362,18 @@ public sealed class SimNetwork
         return hostOrAddress;
     }
 
-    internal TimeSpan SampleLatency(string fromHost, string toHost)
-    {
-        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
-        if (link.MinLatency >= link.MaxLatency)
-        {
-            return link.MinLatency;
-        }
-
-        return _engine.Random.NextTimeSpan(link.MinLatency, link.MaxLatency);
-    }
+    internal TimeSpan SampleLatency(string fromHost, string toHost) => _topology.SampleLatency(fromHost, toHost);
 
     internal TimeSpan SampleDeliveryDelay(string fromHost, string toHost, int payloadBytes)
-    {
-        var baseLatency = SampleLatency(fromHost, toHost);
-        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
-        if (link.BandwidthBytesPerSecond <= 0 || payloadBytes <= 0)
-        {
-            return baseLatency;
-        }
+        => _topology.SampleDeliveryDelay(fromHost, toHost, payloadBytes);
 
-#pragma warning disable FE0415 // Bounded serialization delay ticks from positive bandwidth
-        var txTicks = (long)Math.Ceiling((double)payloadBytes / link.BandwidthBytesPerSecond * TimeSpan.TicksPerSecond);
-#pragma warning restore FE0415
-        return baseLatency + TimeSpan.FromTicks(txTicks);
-    }
+    internal bool ShouldDropPacket(string fromHost, string toHost) => _topology.ShouldDropPacket(fromHost, toHost);
 
-    internal bool ShouldDropPacket(string fromHost, string toHost)
-    {
-        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
-        return link.PacketDropProbability > 0.0 && _engine.Random.NextBool(link.PacketDropProbability);
-    }
-
-    internal bool ShouldDuplicatePacket(string fromHost, string toHost)
-    {
-        var link = _links.TryGetValue(new LinkKey(fromHost, toHost), out var custom) ? custom : DefaultLink;
-        return link.PacketDuplicateProbability > 0.0 && _engine.Random.NextBool(link.PacketDuplicateProbability);
-    }
+    internal bool ShouldDuplicatePacket(string fromHost, string toHost) => _topology.ShouldDuplicatePacket(fromHost, toHost);
 
     internal void UnbindListener(SimListener listener)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(listener.HostId, listener.Port), isWrite: true);
         _listeners.Remove(new EndpointKey(listener.HostName, listener.Port));
     }
 
@@ -454,17 +384,5 @@ public sealed class SimNetwork
         {
             throw new InvalidOperationException($"Simulated host '{host.Name}' has crashed.");
         }
-    }
-
-    private SimLinkConfig GetOrCreateLink(string fromHost, string toHost)
-    {
-        var key = new LinkKey(fromHost, toHost);
-        if (!_links.TryGetValue(key, out var link))
-        {
-            link = DefaultLink.Clone();
-            _links.Add(key, link);
-        }
-
-        return link;
     }
 }

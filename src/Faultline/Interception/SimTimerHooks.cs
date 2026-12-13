@@ -11,12 +11,14 @@ public static class SimTimerHooks
 {
     private sealed class SimTimerState(SimEngine engine, SimHost? host, TimerCallback callback, object? state)
     {
+        private readonly long _resourceKey = SimResourceKeys.ForTimerInstance(engine.AllocateResourceId());
         private int _generation;
         private bool _disposed;
         private SimEventHandle? _pendingHandle;
 
         public bool Change(long dueTimeMs, long periodMs)
         {
+            engine.RecordResourceAccess(_resourceKey, isWrite: true);
             if (_disposed)
             {
                 return false;
@@ -42,6 +44,7 @@ public static class SimTimerHooks
 
         public void Dispose()
         {
+            engine.RecordResourceAccess(_resourceKey, isWrite: true);
             _disposed = true;
             _generation++;
             engine.CancelScheduledEvent(_pendingHandle);
@@ -52,6 +55,7 @@ public static class SimTimerHooks
         {
             _pendingHandle = engine.ScheduleTimer(delay, host, () =>
             {
+                engine.RecordResourceAccess(_resourceKey, isWrite: true);
                 if (_disposed || _generation != gen)
                 {
                     return;

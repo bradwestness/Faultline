@@ -24,6 +24,8 @@ public sealed class SimListener : IDisposable
 
     public string HostName => _host.Name;
 
+    internal int HostId => _host.HostId;
+
     public int Port { get; }
 
     public bool IsListening => !_disposed;
@@ -32,6 +34,7 @@ public sealed class SimListener : IDisposable
     {
         _host.ThrowIfStaleContext();
         ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
+        _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(_host.HostId, Port), isWrite: true);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimListener.AcceptAsync") is { } injected)
         {
@@ -55,7 +58,10 @@ public sealed class SimListener : IDisposable
         {
             cancellationToken.Register(() =>
                 _engine.EnqueueReady(_host, () =>
-                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken))));
+                {
+                    _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(_host.HostId, Port), isWrite: true);
+                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken));
+                }));
         }
 
         return tcs.Task;
@@ -63,6 +69,7 @@ public sealed class SimListener : IDisposable
 
     internal void EnqueueIncoming(SimStream serverStream)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForTcpListener(_host.HostId, Port), isWrite: true);
         if (_disposed)
         {
             serverStream.Abort();

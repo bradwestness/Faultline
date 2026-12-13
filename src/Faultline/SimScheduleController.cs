@@ -2,11 +2,30 @@ using System.Globalization;
 
 namespace Faultline;
 
+internal interface ISimScheduleController
+{
+    SimScheduleId? ActiveSchedule { get; }
+
+    SimScheduleId ExecutedSchedule { get; }
+
+    bool AllowRepeatedSyncPreemptions { get; }
+
+    IReadOnlyList<SimScheduleDecisionPoint> ObservedPoints { get; }
+
+    void RecordStart();
+
+    int Choose(
+        ReadOnlySpan<SimScheduleCandidate> candidates,
+        bool isSyncPreemption,
+        int currentLaneId,
+        string? detail = null);
+}
+
 /// <summary>
 /// Drives deterministic scheduling choices for a scripted <see cref="SimScheduleId"/> on <see cref="SimEngine"/>
 /// and records every observed branching decision point for bounded-preemption search.
 /// </summary>
-internal sealed class SimScheduleController
+internal sealed class SimScheduleController : ISimScheduleController
 {
     private readonly SimEngine _engine;
     private readonly SimScheduleId _schedule;
@@ -20,7 +39,11 @@ internal sealed class SimScheduleController
         _schedule = schedule;
     }
 
-    public SimScheduleId Schedule => _schedule;
+    public SimScheduleId? ActiveSchedule => _schedule;
+
+    public SimScheduleId ExecutedSchedule => _schedule;
+
+    public bool AllowRepeatedSyncPreemptions => _schedule.AllowRepeatedSyncPreemptions;
 
     public IReadOnlyList<SimScheduleDecisionPoint> ObservedPoints => _observedPoints;
 
@@ -29,8 +52,13 @@ internal sealed class SimScheduleController
         _engine.RecordTrace(hostName: null, "schedule", $"schedule={_schedule.Format()}");
     }
 
-    public int Choose(int choiceCount, bool isSyncPreemption, string? detail = null)
+    public int Choose(
+        ReadOnlySpan<SimScheduleCandidate> candidates,
+        bool isSyncPreemption,
+        int currentLaneId,
+        string? detail = null)
     {
+        var choiceCount = candidates.Length;
         var decisionIndex = _nextDecisionIndex++;
         _observedPoints.Add(new SimScheduleDecisionPoint(decisionIndex, choiceCount, isSyncPreemption));
 

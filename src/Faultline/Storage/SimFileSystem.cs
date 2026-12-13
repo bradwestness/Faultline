@@ -69,6 +69,7 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: false);
         return _files.TryGetValue(key, out var file) ? file.VisibleBytes?.ToArray() : null;
     }
 
@@ -76,6 +77,7 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         ThrowIfDiskFull(key);
         if (!_files.TryGetValue(key, out var file))
         {
@@ -103,6 +105,7 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         ThrowIfDiskFull(key);
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
         {
@@ -122,12 +125,14 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: false);
         return _files.TryGetValue(key, out var file) && file.VisibleBytes is not null;
     }
 
     public IReadOnlyList<string> ListFiles(string? prefix = null)
     {
         _host.ThrowIfStaleContext();
+        _engine.RecordResourceAccess(SimResourceKeys.ForFileSystem(_host.HostId), isWrite: true);
         var normalizedPrefix = string.IsNullOrEmpty(prefix) ? null : NormalizePath(prefix);
         return _files
             .Where(kvp => kvp.Value.VisibleBytes is not null &&
@@ -145,8 +150,10 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         await DelayDiskAsync(cancellationToken, isFsync: flush);
         _host.ThrowIfStaleContext();
+        RecordFileMutation(key);
         ThrowIfDiskFull(key);
 
         var copy = data.ToArray();
@@ -179,8 +186,10 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         await DelayDiskAsync(cancellationToken, isFsync: flush);
         _host.ThrowIfStaleContext();
+        RecordFileMutation(key);
         ThrowIfDiskFull(key);
 
         if (!_files.TryGetValue(key, out var file))
@@ -220,8 +229,10 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: false);
         await DelayDiskAsync(cancellationToken);
         _host.ThrowIfStaleContext();
+        _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: false);
 
         if (!_files.TryGetValue(key, out var file) || file.VisibleBytes is not { } bytes)
         {
@@ -238,8 +249,10 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         await DelayDiskAsync(cancellationToken, isFsync: true);
         _host.ThrowIfStaleContext();
+        RecordFileMutation(key);
         ThrowIfDiskFull(key);
 
         if (_files.TryGetValue(key, out var file) && file.HasUnflushedChanges)
@@ -254,8 +267,10 @@ public sealed class SimFileSystem
     public async Task FlushAllAsync(CancellationToken cancellationToken = default)
     {
         _host.ThrowIfStaleContext();
+        _engine.RecordResourceAccess(SimResourceKeys.ForFileSystem(_host.HostId), isWrite: true);
         await DelayDiskAsync(cancellationToken, isFsync: true);
         _host.ThrowIfStaleContext();
+        _engine.RecordResourceAccess(SimResourceKeys.ForFileSystem(_host.HostId), isWrite: true);
         ThrowIfDiskFull("*");
 
         foreach (var (key, file) in _files)
@@ -274,8 +289,10 @@ public sealed class SimFileSystem
     {
         _host.ThrowIfStaleContext();
         var key = NormalizePath(path);
+        RecordFileMutation(key);
         await DelayDiskAsync(cancellationToken);
         _host.ThrowIfStaleContext();
+        RecordFileMutation(key);
 
         if (!_files.TryGetValue(key, out var file))
         {
@@ -303,6 +320,7 @@ public sealed class SimFileSystem
     /// </summary>
     internal void SimulateCrash()
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForFileSystem(_host.HostId), isWrite: true);
         foreach (var (key, file) in _files)
         {
             if (!file.HasUnflushedChanges)
@@ -310,15 +328,23 @@ public sealed class SimFileSystem
                 continue;
             }
 
+            _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: true);
+
             if (file.BufferedBytes is { Length: > 1 } buffered &&
-                Config.TornWriteProbability > 0.0 &&
-                _host.Random.NextBool(Config.TornWriteProbability))
+                Config.TornWriteProbability > 0.0)
             {
-                var durableLen = file.DurableBytes?.Length ?? 0;
-                var minCut = Math.Min(durableLen, buffered.Length - 1);
-                var cutPoint = _host.Random.NextInt(minCut + 1, buffered.Length);
-                file.DurableBytes = buffered[..cutPoint];
-                _engine.RecordTrace(_host.Name, "fs", $"torn-write {key} ({cutPoint}/{buffered.Length}B)");
+                if (_host.Random.NextBool(Config.TornWriteProbability))
+                {
+                    var durableLen = file.DurableBytes?.Length ?? 0;
+                    var minCut = Math.Min(durableLen, buffered.Length - 1);
+                    var cutPoint = _host.Random.NextInt(minCut + 1, buffered.Length);
+                    file.DurableBytes = buffered[..cutPoint];
+                    _engine.RecordTrace(_host.Name, "fs", $"torn-write {key} ({cutPoint}/{buffered.Length}B)");
+                }
+                else
+                {
+                    _engine.RecordTrace(_host.Name, "fs", $"crash-drop unflushed {key}");
+                }
             }
             else
             {
@@ -328,6 +354,12 @@ public sealed class SimFileSystem
             file.BufferedBytes = null;
             file.HasUnflushedChanges = false;
         }
+    }
+
+    private void RecordFileMutation(string key)
+    {
+        _engine.RecordResourceAccess(SimResourceKeys.ForFile(_host.HostId, key), isWrite: true);
+        _engine.RecordResourceAccess(SimResourceKeys.ForFileSystem(_host.HostId), isWrite: false);
     }
 
     private void ThrowIfDiskFull(string key)
@@ -341,9 +373,15 @@ public sealed class SimFileSystem
 
     private Task DelayDiskAsync(CancellationToken cancellationToken, bool isFsync = false)
     {
-        var delay = Config.MinLatency >= Config.MaxLatency
-            ? Config.MinLatency
-            : _host.Random.NextTimeSpan(Config.MinLatency, Config.MaxLatency);
+        TimeSpan delay;
+        if (Config.MinLatency >= Config.MaxLatency)
+        {
+            delay = Config.MinLatency;
+        }
+        else
+        {
+            delay = _host.Random.NextTimeSpan(Config.MinLatency, Config.MaxLatency);
+        }
 
         if (isFsync && Config.FsyncDelay is { } fsyncDelay && fsyncDelay > TimeSpan.Zero)
         {

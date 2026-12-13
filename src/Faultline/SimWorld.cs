@@ -52,7 +52,11 @@ public sealed class SimWorld
 
     public SimScheduleId? ActiveSchedule => Engine.ActiveSchedule;
 
+    public SimScheduleId? ExecutedSchedule => Engine.ExecutedSchedule;
+
     public IReadOnlyList<SimScheduleDecisionPoint> ObservedDecisionPoints => Engine.ObservedDecisionPoints;
+
+    public SimScheduleDependencyReport? ScheduleDependencies => Engine.ScheduleDependencies;
 
     public IReadOnlyDictionary<string, SimHost> Hosts => _hosts;
 

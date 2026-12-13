@@ -30,6 +30,8 @@ public sealed class SimUdpSocket : IDisposable
 
     public string HostName => _host.Name;
 
+    internal int HostId => _host.HostId;
+
     public IPAddress Address => _host.Address;
 
     public int Port { get; }
@@ -71,6 +73,7 @@ public sealed class SimUdpSocket : IDisposable
     {
         _host.ThrowIfStaleContext();
         ObjectDisposedException.ThrowIf(_disposed || !_host.IsCurrentGeneration(_hostGeneration), this);
+        _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(_host.HostId, Port), isWrite: true);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_host, "SimUdpSocket.ReceiveFromAsync") is { } injected)
         {
@@ -94,7 +97,10 @@ public sealed class SimUdpSocket : IDisposable
         {
             cancellationToken.Register(() =>
                 _engine.EnqueueReady(_host, () =>
-                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken))));
+                {
+                    _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(_host.HostId, Port), isWrite: true);
+                    SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken));
+                }));
         }
 
         return tcs.Task;
@@ -102,6 +108,7 @@ public sealed class SimUdpSocket : IDisposable
 
     internal void Deliver(SimDatagram datagram)
     {
+        _engine.RecordResourceAccess(SimResourceKeys.ForUdpEndpoint(_host.HostId, Port), isWrite: true);
         if (_disposed)
         {
             return;

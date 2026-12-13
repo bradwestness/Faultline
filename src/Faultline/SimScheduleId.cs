@@ -25,8 +25,17 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
     private readonly ImmutableArray<SimScheduleDecision> _preemptions;
 
     public SimScheduleId(ulong seed, IEnumerable<SimScheduleDecision>? preemptions = null)
+        : this(seed, preemptions, allowRepeatedSyncPreemptions: false)
+    {
+    }
+
+    public SimScheduleId(
+        ulong seed,
+        IEnumerable<SimScheduleDecision>? preemptions,
+        bool allowRepeatedSyncPreemptions)
     {
         Seed = seed;
+        AllowRepeatedSyncPreemptions = allowRepeatedSyncPreemptions;
         if (preemptions is null)
         {
             _preemptions = [];
@@ -61,12 +70,19 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
 
     public ulong Seed { get; }
 
+    /// <summary>
+    /// When <see langword="true"/>, a single synchronous <see cref="Sim.Yield"/> preemption point
+    /// may preempt multiple consecutive ready items (used by PCT-recorded schedules and encoded with
+    /// the <c>:r</c> flag). Defaults to <see langword="false"/> for 1.x schedule replay compatibility.
+    /// </summary>
+    public bool AllowRepeatedSyncPreemptions { get; }
+
     public IReadOnlyList<SimScheduleDecision> Preemptions => _preemptions;
 
     public int PreemptionCount => _preemptions.Length;
 
     public SimScheduleId WithAdditionalPreemption(int decisionIndex, int choiceIndex)
-        => new(Seed, _preemptions.Add(new SimScheduleDecision(decisionIndex, choiceIndex)));
+        => new(Seed, _preemptions.Add(new SimScheduleDecision(decisionIndex, choiceIndex)), AllowRepeatedSyncPreemptions);
 
     public string Format()
     {
@@ -75,6 +91,11 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
           .Append(Seed.ToString(CultureInfo.InvariantCulture))
           .Append(":p")
           .Append(_preemptions.Length.ToString(CultureInfo.InvariantCulture));
+
+        if (AllowRepeatedSyncPreemptions)
+        {
+            sb.Append(":r");
+        }
 
         if (_preemptions.Length > 0)
         {
@@ -128,8 +149,15 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
 
         var rest = trimmed[(colon + 2)..];
         var at = rest.IndexOf('@');
-        var countSpan = at >= 0 ? rest.AsSpan(0, at) : rest.AsSpan();
-        if (!int.TryParse(countSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out var expectedCount) || expectedCount < 0)
+        var headerSpan = at >= 0 ? rest.AsSpan(0, at) : rest.AsSpan();
+        var allowRepeatedSync = false;
+        if (headerSpan.EndsWith(":r", StringComparison.Ordinal))
+        {
+            allowRepeatedSync = true;
+            headerSpan = headerSpan[..^2];
+        }
+
+        if (!int.TryParse(headerSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out var expectedCount) || expectedCount < 0)
         {
             return false;
         }
@@ -141,7 +169,7 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
                 return false;
             }
 
-            scheduleId = new SimScheduleId(seed);
+            scheduleId = new SimScheduleId(seed, preemptions: null, allowRepeatedSync);
             return true;
         }
 
@@ -179,7 +207,7 @@ public sealed class SimScheduleId : IEquatable<SimScheduleId>
             list.Add(new SimScheduleDecision(decisionIndex, choiceIndex));
         }
 
-        scheduleId = new SimScheduleId(seed, list);
+        scheduleId = new SimScheduleId(seed, list, allowRepeatedSync);
         return true;
     }
 

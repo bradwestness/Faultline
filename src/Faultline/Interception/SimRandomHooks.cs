@@ -121,7 +121,19 @@ public static class SimRandomHooks
     }
 
     private static SimRandom? GetActiveRandom()
-        => SimContext.CurrentHost?.Random ?? SimContext.CurrentEngine?.Random;
+    {
+        if (SimContext.CurrentEngine is not { } engine)
+        {
+            return null;
+        }
+
+        if (SimContext.CurrentHost is { } host)
+        {
+            return host.Random;
+        }
+
+        return engine.Random;
+    }
 
     private sealed class AmbientSimRandom : Random
     {

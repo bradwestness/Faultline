@@ -42,4 +42,17 @@ public static class Sim
     {
         SimContext.CurrentEngine?.ExitSyncLock();
     }
+
+    /// <summary>
+    /// Records an explicit read or write access to a named shared resource for dynamic partial-order
+    /// reduction (DPOR) dependency tracking. Useful when concurrent tasks across hosts or lanes share
+    /// custom in-memory state outside intercepted BCL/network/storage primitives. Outside an active
+    /// simulation (or when <see cref="SimWorldOptions.TrackScheduleDependencies"/> is <see langword="false"/>),
+    /// this method is a zero-cost no-op.
+    /// </summary>
+    public static void RecordSharedAccess(string resourceName, bool isWrite = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceName);
+        SimContext.CurrentEngine?.RecordCustomResourceAccess(resourceName, isWrite);
+    }
 }

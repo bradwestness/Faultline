@@ -150,13 +150,42 @@ var result = SimRunner.ExploreSchedules(
 SimRunner.ReplaySchedule("s1:p1@3=1", async sim => await RunWatchdogRaceAsync(sim));
 ```
 
+### PCT Priority-Change Scheduling, DPOR Reduction & Hybrid Search
+
+When larger concurrent state spaces cause exhaustive bounded-preemption search to hit `MaxSchedules`, `SimScheduleExplorationOptions` provides three complementary scaling tools while preserving exact `SimScheduleId` replay on failure:
+
+1. **Dynamic Partial-Order Reduction + Sleep Sets (`Reduction = SimScheduleReductionMode.DynamicPartialOrder` or `Aggressive`):**
+   - Tracks per-step dependencies across `Sim.Yield()` preemption points, `SimNetwork` topology/partitions/TCP/UDP/streams, `SimFileSystem` paths and crashes, `SemaphoreSlim`, timers, `SimHost.Crash()`/`Restart()`, `SimRandom` draws, cross-lane wakeups, and optional `Sim.RecordSharedAccess("name", isWrite)` markers.
+   - `DynamicPartialOrder` conservatively treats same-host lanes as dependent (protecting uninstrumented in-process fields) while pruning commutative interleavings across independent `SimHost` nodes.
+   - `Aggressive` applies lane-level DPOR even within a single host for actor/channel/rewritten workloads.
+   - Inspect `result.PrunedBranches` to see how many redundant branches were skipped.
+2. **Probabilistic Concurrency Testing (`Strategy = SimScheduleSearchStrategy.ProbabilisticConcurrencyTesting`):**
+   - Implements Burckhardt et al. (ASPLOS 2010) priority-change depth scheduling: assigns each logical execution lane a deterministic random priority per trial and lowers the active lane's priority at `PriorityChangeDepth - 1` dynamically calibrated decision points (default `PriorityChangeDepth = 3`).
+   - Scales polynomially to deep concurrency bugs in large concurrent state spaces. Every failing PCT trial records its exact non-default decisions into a replayable `SimScheduleId` (e.g. `s1:p4@2=1,5=2,8=1,11=1:r`) that reproduces bit-for-bit via `SimRunner.ReplaySchedule(...)`.
+3. **Adaptive Hybrid Portfolio (`Strategy = SimScheduleSearchStrategy.Hybrid`):**
+   - Starts with bounded-preemption search (optionally with DPOR) for `HybridBoundedShare` (default `0.5`) of `MaxSchedules`; if the bounded phase exhausts `MaxPreemptions`, stops cleanly with a full bounded proof (`PctTrialsExecuted == 0`). If the bounded cap is hit, seamlessly transitions to PCT for the remaining budget.
+
+```csharp
+var result = SimRunner.ExploreSchedules(
+    scenario: async sim => await RunClusterRaceAsync(sim),
+    options: new SimScheduleExplorationOptions
+    {
+        Seed = 1,
+        Strategy = SimScheduleSearchStrategy.Hybrid,
+        Reduction = SimScheduleReductionMode.DynamicPartialOrder,
+        MaxPreemptions = 2,
+        PriorityChangeDepth = 3,
+        MaxSchedules = 500,
+    });
+```
+
 ### Cost Model, Budget Cap & Choosing Between `ExploreSchedules` and `Explore`
 
-- **Schedule count:** Depth `0` runs `1` baseline schedule. Depth `1` explores `O(D * (B - 1))` schedules, and depth `k` explores `O(C(D, k) * (B - 1)^k)` schedules, where `D` is the number of branching scheduling decision points (`>= 2` ready tasks) and `B` is the average branching factor. In practice, most concurrency bugs (including check-then-act and split read/write races) surface at `MaxPreemptions = 1` or `2`.
-- **Budget cap (`MaxSchedules`):** Defaults to `1_000` schedules to bound CI runtime. If the cap is reached mid-search, `ExploreSchedules` stops cleanly and sets `result.BudgetExhausted = true` along with `result.HighestCompletedPreemptionDepth` (the highest depth `k` fully exhausted before the cap). Set `ThrowOnBudgetExhausted = true` if you want CI to fail whenever a focused test's state space exceeds its budget.
+- **Schedule count:** Exhaustive depth `0` runs `1` baseline schedule; depth `k` explores `O(C(D, k) * (B - 1)^k)` schedules, where `D` is the number of branching scheduling decision points (`>= 2` ready tasks) and `B` is the average branching factor. Enabling `Reduction = SimScheduleReductionMode.DynamicPartialOrder` collapses independent multi-host permutations, while `ProbabilisticConcurrencyTesting` runs `MaxSchedules` polynomial-scaling trials at bug depth `PriorityChangeDepth`.
+- **Budget cap (`MaxSchedules`):** Defaults to `1_000` schedules to bound CI runtime. In `PreemptionBounded` and `Hybrid` modes, if bounded search hits its cap before exhausting `MaxPreemptions`, `ExploreSchedules` sets `result.BudgetExhausted = true` and reports `result.HighestCompletedPreemptionDepth` (plus `result.PctTrialsExecuted` when `Hybrid` falls back to PCT). Set `ThrowOnBudgetExhausted = true` if you want CI to fail whenever a focused test's state space exceeds its bounded budget.
 - **When to use `ExploreSchedules` vs `Explore` (seeds):**
-  - Use **`ExploreSchedules`** (`MaxPreemptions = 1..2`, scoped `<FaultlinePreemptionTypes>`) for focused concurrency primitives, state machines, watchdogs, single-flight caches, and lock-free arbitration where you want systematic coverage of interleavings without hand-arranging delays.
-  - Use **`Explore` / `ExploreWithSchedule`** (50–1,000+ seeds) for end-to-end distributed scenarios with large state spaces, random packet drops, clock drift, disk faults, and long timelines where exhaustive preemption search would quickly hit `MaxSchedules`.
+  - Use **`ExploreSchedules`** (`PreemptionBounded` + optional `DynamicPartialOrder` for small/medium state spaces, or `ProbabilisticConcurrencyTesting` / `Hybrid` for larger concurrent fan-out) for concurrency primitives, state machines, watchdogs, single-flight caches, and lock-free arbitration where you want systematic or priority-guided interleaving coverage without hand-arranging delays.
+  - Use **`Explore` / `ExploreWithSchedule`** (50–1,000+ seeds) for end-to-end distributed scenarios with randomized packet drops, clock drift, disk faults, and long timelines.
 
 ## Seed Shrinking & Minimal Repro Timelines
 

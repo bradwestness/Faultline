@@ -22,6 +22,7 @@ public sealed class SimStream : Stream
     private readonly SimHost _localHost;
     private readonly int _localHostGeneration;
     private readonly SimHost _remoteHost;
+    private readonly long _resourceKey;
     private readonly Queue<byte[]> _receiveQueue = new();
     private readonly Queue<ReadWaiter> _waiters = new();
 
@@ -33,13 +34,14 @@ public sealed class SimStream : Stream
     private bool _localClosed;
     private Exception? _fault;
 
-    internal SimStream(SimEngine engine, SimNetwork network, SimHost localHost, SimHost remoteHost)
+    internal SimStream(SimEngine engine, SimNetwork network, SimHost localHost, SimHost remoteHost, long resourceKey)
     {
         _engine = engine;
         _network = network;
         _localHost = localHost;
         _localHostGeneration = localHost.Generation;
         _remoteHost = remoteHost;
+        _resourceKey = resourceKey;
     }
 
     public string LocalHostName => _localHost.Name;
@@ -68,8 +70,9 @@ public sealed class SimStream : Stream
         SimHost clientHost,
         SimHost serverHost)
     {
-        var client = new SimStream(engine, network, clientHost, serverHost);
-        var server = new SimStream(engine, network, serverHost, clientHost);
+        var resourceKey = SimResourceKeys.ForStream(engine.AllocateResourceId());
+        var client = new SimStream(engine, network, clientHost, serverHost, resourceKey);
+        var server = new SimStream(engine, network, serverHost, clientHost, resourceKey);
         client._peer = server;
         server._peer = client;
         clientHost.TrackStream(client);
@@ -81,6 +84,7 @@ public sealed class SimStream : Stream
     {
         _localHost.ThrowIfStaleContext();
         ObjectDisposedException.ThrowIf(_localClosed || !_localHost.IsCurrentGeneration(_localHostGeneration), this);
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
 
         if (_engine.AwaitFaults.TryTakeInjectedException(_localHost, "SimStream.ReadAsync") is { } injected)
         {
@@ -114,6 +118,7 @@ public sealed class SimStream : Stream
             waiter.Registration = cancellationToken.Register(() =>
                 _engine.EnqueueReady(_localHost, () =>
                 {
+                    _engine.RecordResourceAccess(_resourceKey, isWrite: true);
                     waiter.Registration.Dispose();
                     SimEngine.CompleteDeterministically(() => tcs.TrySetCanceled(cancellationToken));
                 }));
@@ -159,6 +164,7 @@ public sealed class SimStream : Stream
     {
         _localHost.ThrowIfStaleContext();
         ObjectDisposedException.ThrowIf(_localClosed || !_localHost.IsCurrentGeneration(_localHostGeneration), this);
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
 
         if (_fault is not null)
         {
@@ -201,6 +207,7 @@ public sealed class SimStream : Stream
     /// </summary>
     internal void Abort()
     {
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
         var resetError = new IOException(
             "Connection reset by simulated host crash.",
             new SocketException((int)SocketError.ConnectionReset));
@@ -219,6 +226,7 @@ public sealed class SimStream : Stream
     {
         if (disposing && !_localClosed)
         {
+            _engine.RecordResourceAccess(_resourceKey, isWrite: true);
             _localClosed = true;
             _localHost.UntrackStream(this);
 
@@ -245,6 +253,7 @@ public sealed class SimStream : Stream
 
     private void DeliverChunk(byte[] data)
     {
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
         if (_localClosed || _fault is not null)
         {
             return;
@@ -256,12 +265,14 @@ public sealed class SimStream : Stream
 
     private void DeliverClose()
     {
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
         _remoteClosed = true;
         DrainWaiters();
     }
 
     private void FaultSelf(Exception error)
     {
+        _engine.RecordResourceAccess(_resourceKey, isWrite: true);
         _fault ??= error;
         DrainWaiters();
     }

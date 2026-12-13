@@ -51,8 +51,26 @@ public sealed record SimWorldOptions
     /// Optional scripted schedule override (produced by bounded-preemption schedule exploration
     /// or parsed via <see cref="SimScheduleId.Parse(string)"/>). When set, <see cref="SimEngine"/>
     /// replays the exact scheduling decisions in this schedule and records all observed branching points.
+    /// Mutually exclusive with <see cref="Pct"/>.
     /// </summary>
     public SimScheduleId? Schedule { get; init; }
+
+    /// <summary>
+    /// Optional Probabilistic Concurrency Testing (PCT) priority-change scheduler configuration.
+    /// When set, <see cref="SimEngine"/> assigns randomized deterministic priorities to logical tasks,
+    /// lowers priorities at <see cref="SimPctOptions.PriorityChangeDepth"/> - 1 random decision points,
+    /// and records every non-default choice into <see cref="SimWorld.ExecutedSchedule"/> for exact replay.
+    /// Mutually exclusive with <see cref="Schedule"/>.
+    /// </summary>
+    public SimPctOptions? Pct { get; init; }
+
+    /// <summary>
+    /// When <see langword="true"/>, records per-step resource accesses, lane wakeups, and candidate
+    /// metadata so dynamic partial-order reduction (DPOR) can prune commutative interleavings via
+    /// <see cref="SimWorld.ScheduleDependencies"/>. Defaults to <see langword="false"/> for zero overhead
+    /// on standard runs.
+    /// </summary>
+    public bool TrackScheduleDependencies { get; init; }
 
     /// <summary>
     /// When <see langword="true"/>, advancing virtual time promotes all timers sharing the next

@@ -38,7 +38,7 @@ public sealed class SimHost : IDisposable
         Generation = 1;
         SyncContext = engine.CreateHostSyncContext(this, Generation);
         Clock = new SimClock(engine, this, clockOffset, clockDriftPpm);
-        Random = engine.Random.Fork();
+        Random = engine.Random.Fork(engine, SimResourceKeys.ForHostRandom(hostId));
         FileSystem = new SimFileSystem(engine, this);
     }
 
@@ -162,6 +162,7 @@ public sealed class SimHost : IDisposable
             return;
         }
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForHostLifecycle(HostId), isWrite: true);
         var crashedGeneration = Generation;
         IsRunning = false;
         _crashed = true;
@@ -189,6 +190,7 @@ public sealed class SimHost : IDisposable
             throw new InvalidOperationException($"Host '{Name}' has no entrypoint to restart.");
         }
 
+        _engine.RecordResourceAccess(SimResourceKeys.ForHostLifecycle(HostId), isWrite: true);
         _shutdownCts.Dispose();
         _shutdownCts = new CancellationTokenSource();
         _crashed = false;
@@ -257,6 +259,7 @@ public sealed class SimHost : IDisposable
         Generation++;
         _engine.DropHostWork(this, disposedGeneration);
         CloseNetworkResources(abortStreams: false);
+        _engine.RecordResourceAccess(SimResourceKeys.ForHostLifecycle(HostId), isWrite: true);
         _shutdownCts.Dispose();
     }
 

@@ -63,6 +63,7 @@ public sealed class SimClock : TimeProvider
         private readonly SimHost? _host;
         private readonly TimerCallback _callback;
         private readonly object? _state;
+        private readonly long _resourceKey;
         private TimeSpan _period;
         private long _generation;
         private bool _disposed;
@@ -75,13 +76,16 @@ public sealed class SimClock : TimeProvider
             _host = host;
             _callback = callback;
             _state = state;
+            _resourceKey = SimResourceKeys.ForTimerInstance(engine.AllocateResourceId());
             _period = period;
+            _engine.RecordResourceAccess(_resourceKey, isWrite: true);
             Schedule(dueTime);
         }
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
             ValidateTimerIntervals(dueTime, period);
+            _engine.RecordResourceAccess(_resourceKey, isWrite: true);
             if (_disposed)
             {
                 return false;
@@ -110,6 +114,7 @@ public sealed class SimClock : TimeProvider
 
         public void Dispose()
         {
+            _engine.RecordResourceAccess(_resourceKey, isWrite: true);
             _disposed = true;
             _generation++;
             _engine.CancelScheduledEvent(_pendingHandle);
@@ -134,6 +139,7 @@ public sealed class SimClock : TimeProvider
             var expectedGen = _generation;
             _pendingHandle = _engine.ScheduleTimer(dueTime, _host, () =>
             {
+                _engine.RecordResourceAccess(_resourceKey, isWrite: true);
                 if (_disposed || _generation != expectedGen)
                 {
                     return;

@@ -79,9 +79,13 @@ internal static class SimSemaphoreCoordinator
 
         var previousCount = semaphore.Release(releaseCount);
 
-        if (SimContext.IsSimulating && Queues.TryGetValue(semaphore, out var queue))
+        if (SimContext.CurrentEngine is { } engine)
         {
-            DrainQueue(semaphore, queue);
+            engine.RecordResourceAccess(SimResourceKeys.ForSemaphore(engine.GetOrAssignObjectResourceId(semaphore)), isWrite: true);
+            if (Queues.TryGetValue(semaphore, out var queue))
+            {
+                DrainQueue(semaphore, queue);
+            }
         }
 
         return previousCount;
@@ -89,6 +93,11 @@ internal static class SimSemaphoreCoordinator
 
     private static Task<bool> TryAcquireImmediate(SemaphoreSlim semaphore, CancellationToken cancellationToken)
     {
+        if (SimContext.CurrentEngine is { } engine)
+        {
+            engine.RecordResourceAccess(SimResourceKeys.ForSemaphore(engine.GetOrAssignObjectResourceId(semaphore)), isWrite: true);
+        }
+
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<bool>(cancellationToken);
@@ -113,6 +122,8 @@ internal static class SimSemaphoreCoordinator
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
+        var resourceKey = SimResourceKeys.ForSemaphore(engine.GetOrAssignObjectResourceId(semaphore));
+        engine.RecordResourceAccess(resourceKey, isWrite: true);
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<bool>(cancellationToken);
@@ -139,6 +150,7 @@ internal static class SimSemaphoreCoordinator
         {
             waiter.TimerHandle = engine.ScheduleTimer(timeout, host, () =>
             {
+                engine.RecordResourceAccess(resourceKey, isWrite: true);
                 if (!queue.TryComplete(waiter))
                 {
                     return;
@@ -154,6 +166,7 @@ internal static class SimSemaphoreCoordinator
         {
             waiter.CancellationRegistration = cancellationToken.Register(() =>
             {
+                engine.RecordResourceAccess(resourceKey, isWrite: true);
                 if (!queue.TryComplete(waiter))
                 {
                     return;
@@ -193,6 +206,7 @@ internal static class SimSemaphoreCoordinator
                 continue;
             }
 
+            waiter.Engine.RecordResourceAccess(SimResourceKeys.ForSemaphore(waiter.Engine.GetOrAssignObjectResourceId(semaphore)), isWrite: true);
             waiter.Engine.CancelScheduledEvent(waiter.TimerHandle);
             waiter.TimerHandle = null;
             waiter.CancellationRegistration.Dispose();

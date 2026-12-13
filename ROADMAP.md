@@ -8,8 +8,8 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Next
 
-- **Probabilistic Concurrency Testing (PCT) & Schedule-Space Reduction** — Complement bounded-preemption search (`SimRunner.ExploreSchedules`) with PCT priority-change depth scheduling and dynamic partial-order reduction (DPOR) heuristics for larger concurrent state spaces where exhaustive preemption enumeration hits `MaxSchedules`.
+- **CLI Schedule Exploration & Replay (`dotnet fl explore-schedules` / `--schedule`)** — Surface `SimScheduleId` replay (including PCT `:r` schedules) and schedule-exploration strategy flags directly in `Faultline.Tool` alongside `--seed`.
 
 ## Later
 
-- **CLI Schedule Exploration & Replay (`dotnet fl explore-schedules` / `--schedule`)** — Surface `SimScheduleId` replay directly in `Faultline.Tool` alongside `--seed`.
+- **Q-Learning / Coverage-Guided Schedule Fuzzing** — Guide schedule exploration across multi-host distributed protocols using trace-coverage feedback and rare-branch prioritization to complement bounded-preemption, DPOR, and PCT.

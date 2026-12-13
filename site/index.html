@@ -149,8 +149,8 @@
             <h3>Liveness, Sweeps &amp; Schedule Search</h3>
             <p>
               Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
-              (<code>SweepCancellation</code> / <code>SweepException</code>), and lock-free races via
-              bounded-preemption search (<code>ExploreSchedules</code> + <code>Sim.Yield()</code>), then
+              (<code>SweepCancellation</code> / <code>SweepException</code>), and deep concurrency races via
+              bounded-preemption, PCT, DPOR + sleep sets, and Hybrid search (<code>ExploreSchedules</code> + <code>Sim.Yield()</code>), then
               auto-minimize failing fault schedules with <code>ShrinkFaultSchedule</code>.
             </p>
           </article>
@@ -267,7 +267,7 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
               </tr>
               <tr>
                 <th scope="row">Search &amp; fault injection</th>
-                <td>Seeded interleaving, bounded-preemption search, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await cancellation/exception sweeps</td>
+                <td>Seeded interleaving, bounded-preemption, PCT, DPOR + sleep sets, Hybrid portfolio, <code>SimChaosProfiles</code>, schedule shrinking, &amp; per-await sweeps</td>
                 <td>Research-grade PCT, Q-learning, prioritization &amp; portfolio schedulers, plus formal safety/liveness monitors</td>
               </tr>
               <tr>

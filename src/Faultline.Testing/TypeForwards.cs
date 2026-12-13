@@ -14,4 +14,6 @@ using Faultline.Testing;
 [assembly: TypeForwardedTo(typeof(SimScheduleExplorationOptions))]
 [assembly: TypeForwardedTo(typeof(SimScheduleExplorationResult))]
 [assembly: TypeForwardedTo(typeof(SimScheduleFailureException))]
+[assembly: TypeForwardedTo(typeof(SimScheduleReductionMode))]
+[assembly: TypeForwardedTo(typeof(SimScheduleSearchStrategy))]
 [assembly: TypeForwardedTo(typeof(SimShrinkResult))]
