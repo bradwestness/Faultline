@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Systematic Multi-Host Fault-Matrix Fuzzing (`SimRunner.ExploreFaultMatrix`, `SimRunner.ReplayFaultMatrixCase`, `SimFaultMatrix`, `SimFaultCategories`, `SimFaultMatrixOptions`, `SimFaultMatrixCase`, `SimFaultMatrixResult`, `SimFaultMatrixCaseResult`, `SimFaultMatrixFailureException`):** Automates end-to-end distributed-protocol fuzz campaigns by generating deterministic multi-host fault matrices across `Baseline`, `HostCrash` (single-host crash/restart + rolling restarts), `NetworkPartition` (isolation + pairwise partitions), `AsymmetricSplitBrain`, `ClockSkew`, `PacketLoss`, `DiskFull`, `FsyncDelay`, and seeded overlapping `Compound` schedules (plus custom `AdditionalCases`), and running every matrix cell under `SimScheduleExplorationStrategy.Hybrid` (DPOR + PCT) — or `BoundedPreemption` / `Pct` — with per-case and total campaign schedule budgets (`MaxSchedulesPerCase`, `MaxTotalSchedules`).
+- **Schedule-Pinned Fault Shrinking & Exact Matrix Cell Replay:** When any `(faultCase, scheduleId)` cell fails, `ExploreFaultMatrix` automatically delta-debug shrinks the failing `SimFaultSchedule` pinned to the exact failing `SimScheduleId` (`ShrinkOnFailure = true`, preserving paired `Crash`/`Restart` lifecycle semantics and matching nested failure signatures) and reports `MinimalFaultSchedule` alongside one-line `SimRunner.ReplayFaultMatrixCase(...)` and `FAULTLINE_FAULT_CASE` + `FAULTLINE_SCHEDULE` CLI replay commands.
+- **Type Forwards (`Faultline.Testing`):** Forwarded all new fault-matrix types and `SimScheduleExplorationStrategy` through `Faultline.Testing` for full `1.x`/`2.x` xUnit v2 compatibility.
+
 ## [2.0.0] - 2026-12-11
 
 > **100% source-compatible with `1.x`.** `2.0.0` marks Faultline's milestone expansion into a unified Deterministic Simulation Testing (DST) + Probabilistic Concurrency Testing (PCT) & DPOR schedule-exploration engine.
