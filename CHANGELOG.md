@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13
+
 ### Added
 - **Zero-Config GitHub Action (`action.yml`, `scripts/faultline-action.py`) & CLI CI Upgrades (`Faultline.Tool`):**
   - Added composite GitHub Action **`bradwestness/Faultline`** supporting three modes: `audit` (zero-`.csproj` `FL0001`–`FL0011` scan with SARIF 2.1.0 upload to GitHub Code Scanning, baseline diffing, Markdown PR job summaries, and workflow annotations), `fuzz` (PR or nightly deterministic seed exploration with automatic `FAULTLINE_TRACE=1` replay and trace-file capture on failure), and `inspect` (compiled assembly async-mode, AOT/trimming, and uncovered-escape summary).

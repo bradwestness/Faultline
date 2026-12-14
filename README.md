@@ -78,7 +78,7 @@ dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter R
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --fault-case isolate:n2 --filter PoolRaceTests
 ```
 
-Or drop the zero-config [GitHub Action](https://github.com/bradwestness/Faultline/wiki/GitHub-Action) (`uses: bradwestness/Faultline@main`) into any workflow for Code Scanning SARIF uploads, PR triage summaries, and nightly fuzzing with automatic traced replay.
+Or drop the zero-config [GitHub Action](https://github.com/bradwestness/Faultline/wiki/GitHub-Action) (`uses: bradwestness/Faultline@v2`) into any workflow for Code Scanning SARIF uploads, PR triage summaries, and nightly fuzzing with automatic traced replay.
 
 ## Quick Example
 
