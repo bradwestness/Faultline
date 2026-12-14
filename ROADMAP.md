@@ -8,6 +8,7 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Next
 
+- **GitHub Marketplace release for `action.yml`** — Publish the `Faultline DST` composite action to the GitHub Marketplace with moving major tags (e.g., `@v2`) synced to `Faultline.Tool` NuGet releases.
 - **Coverage-Guided Schedule Prioritization** — Explore trace-coverage-guided schedule prioritization (using edge/event-transition feedback across `SimTrace` / `SimScheduler`) to focus long-horizon multi-host fault-matrix and PCT campaigns on unexplored protocol states.
 
 ## Later
