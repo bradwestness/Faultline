@@ -456,64 +456,36 @@ code {
   font-size: 0.95rem;
 }
 
-.card-list {
-  margin: 10px 0 0;
-  padding-left: 18px;
-  color: var(--muted);
-  font-size: 0.94rem;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.compare-table-wrap {
-  overflow-x: auto;
+.callout-note {
+  margin-top: 24px;
+  padding: 16px 20px;
+  background: var(--bg-alt);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  margin-bottom: 20px;
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  scroll-margin-top: 72px;
 }
 
-.compare-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-  text-align: left;
-}
-
-.compare-table th,
-.compare-table td {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-
-.compare-table thead th {
-  background: var(--code-bg);
-  color: var(--text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.compare-table tbody tr:last-child th,
-.compare-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.compare-table tbody th {
-  color: var(--text);
-  font-weight: 600;
-  white-space: nowrap;
-  width: 18%;
-}
-
-.compare-table tbody td {
+.callout-note p {
+  margin: 0;
   color: var(--muted);
-  width: 41%;
+  font-size: 0.92rem;
 }
 
-.compare-callout .compare-footer {
-  margin: 16px 0 0;
+.callout-note strong {
+  color: var(--text);
+}
+
+.callout-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .inline-link {
@@ -521,6 +493,7 @@ code {
   align-items: center;
   gap: 4px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .code-block {
