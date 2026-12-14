@@ -1,8 +1,8 @@
 # Faultline vs. Microsoft Coyote
 
-If you have tested concurrent C# code before, you may wonder how Faultline relates to [Microsoft Coyote](https://github.com/microsoft/coyote) and which problems each tool is designed to solve.
+If you have tested concurrent C# code before, a natural question is **why not use [Microsoft Coyote](https://github.com/microsoft/coyote)?**
 
-Both projects use post-build IL rewriting to make non-deterministic .NET bugs reproducible, but they come from **different lineages** and solve **different primary problems**:
+Both projects use post-build IL rewriting to make non-deterministic .NET bugs reproducible, but they target **different capabilities and classes of bugs**:
 
 - **Microsoft Coyote** is a **Controlled Concurrency Testing (CCT)** framework evolved from Microsoft Research's P#. It focuses on systematically interleaving in-process threads, locks, tasks, and optional `Microsoft.Coyote.Actors` state machines to uncover race conditions and deadlocks.
 - **Faultline** is a **Deterministic Simulation Testing (DST)** framework inspired by FoundationDB and Rust's [MadSim](https://github.com/madsim-rs/madsim). It simulates an entire **distributed environment**—multiple virtual hosts, independent skewed and drifting clocks, virtual TCP/UDP/HTTP/Kestrel networks, durable storage crash faults, and host crash/restart lifecycles—inside a single-threaded discrete-event loop driven by a `ulong` seed.
