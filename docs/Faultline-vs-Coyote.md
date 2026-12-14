@@ -1,6 +1,6 @@
 # Faultline vs. Microsoft Coyote
 
-If you have tested concurrent C# code before, the first question you will probably ask is: **how is Faultline different from [Microsoft Coyote](https://github.com/microsoft/coyote), and when should I use Faultline instead?**
+If you have tested concurrent C# code before, you may wonder how Faultline relates to [Microsoft Coyote](https://github.com/microsoft/coyote) and which problems each tool is designed to solve.
 
 Both projects use post-build IL rewriting to make non-deterministic .NET bugs reproducible, but they come from **different lineages** and solve **different primary problems**:
 
@@ -47,14 +47,17 @@ Beyond seeded interleaving and bounded-preemption schedule exploration (`SimRunn
 
 Faultline multi-targets **`net10.0`** and **`net11.0`**—including full parity with `.NET 11` **Runtime Async** (`runtime-async=on`) and first-class `TimeProvider` and `Guid.CreateVersion7()` interception. Tests run directly under standard `dotnet test` across xUnit v2/v3, NUnit, MSTest, or TUnit (`Faultline.Testing.Core`), with zero third-party runtime dependencies in `Faultline` and zero references required in production projects.
 
-## When to Reach for Faultline Instead
+## Choosing the Right Tool
 
-Reach for **Faultline** whenever:
+**Microsoft Coyote** is a great fit when:
+
+- **Your system relies on OS threads or blocking primitives** (`new Thread`, `Monitor.Wait`/`Pulse`, `ThreadPool` work items) that need controlled multi-threaded serialization.
+- **You model protocols with actors and state machines** (`Microsoft.Coyote.Actors`) and want built-in specification/liveness monitors plus research-grade portfolio and Q-learning schedulers.
+
+**Faultline** is a great fit when:
 
 - **Your bugs live at the intersection of concurrency, time, networks, or storage** — consensus/leader election, distributed caches (TTL, eager refresh, stampede protection, backplanes), retry/circuit-breaker pipelines, HTTP/2 & gRPC or Kestrel services, UDP gossip, or write-ahead logs.
-- **Real virtual time and failure modes matter** — clock skew/drift, asymmetric network partitions, packet loss/reordering, TCP resets on host crash, disk-full bursts, or missing `fsync` / torn writes.
+- **Real virtual time and environment failure modes matter** — clock skew/drift, asymmetric network partitions, packet loss/reordering, TCP resets on host crash, disk-full bursts, or missing `fsync` / torn writes.
 - **You want unmodified BCL I/O and time code** (`HttpClient`, `Socket`, `FileStream`, `TimeProvider`, `DateTime.UtcNow`, `Task.Delay`) to run deterministically with zero production dependencies and standard `dotnet test` integration.
 - **You want exhaustive cleanup verification and minimal repros** via `SweepCancellation`, `SweepException`, `ShrinkFaultSchedule`, and single-seed replay.
-- **You are building on `.NET 10` or `.NET 11`** (including Runtime Async) and want an actively maintained, zero-dependency core simulator.
-
-*(By contrast, Faultline intentionally targets cooperative `async`/`await` code rather than orchestrating blocking OS threads like `new Thread` or heavy `Monitor.Wait`/`Pulse` contention—which Faultline's Roslyn analyzers `FL0001`–`FL0004` flag—and does not impose an actor framework.)*
+- **You are building cooperative `async`/`await` code on `.NET 10` or `.NET 11`** (including Runtime Async) and want a zero-dependency core simulator.

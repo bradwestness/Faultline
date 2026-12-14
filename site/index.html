@@ -273,13 +273,15 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
 
         <aside id="vs-coyote" class="callout-note">
           <p>
-            <strong>Coming from Microsoft Coyote?</strong> Faultline focuses on distributed-systems environment simulation
-            (virtual clocks, networks, HTTP/2, storage crash recovery) alongside PCT &amp; DPOR search on .NET 10 &amp; .NET 11.
+            <strong>How does Faultline relate to Microsoft Coyote?</strong> Both use IL rewriting to make
+            non-deterministic .NET bugs reproducible, targeting complementary problems&mdash;Coyote for controlled
+            in-process concurrency &amp; actor testing (CCT), and Faultline for distributed environment simulation
+            (DST) with virtual clocks, networks, and storage crash recovery.
           </p>
           <p class="callout-links">
-            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Faultline vs. Coyote</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Comparing Faultline &amp; Coyote</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
             &middot;
-            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>DST vs. PCT &amp; DPOR Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>Schedule Exploration &amp; PCT Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
           </p>
         </aside>
       </div>
