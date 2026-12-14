@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AsmResolver.DotNet;
 using AsmResolver.DotNet.Signatures;
 using AsmResolver.PE.DotNet.Cil;
@@ -7,6 +10,26 @@ using Faultline.Rewriter;
 namespace Faultline.Tool;
 
 public sealed record InspectMatch(string Caller, RewriteRule Rule);
+
+public sealed record InspectCallSite(string Caller, string Source, string Target);
+
+public sealed record InspectReport(
+    string Assembly,
+    int InterceptableCount,
+    string Mode,
+    bool HasMixedAsyncModes,
+    int RuntimeAsyncMethodCount,
+    int StateMachineMethodCount,
+    int CustomAsyncMethodBuilderCount,
+    bool IsAotCompatible,
+    bool IsTrimmable,
+    ImmutableArray<InspectCallSite> Matches,
+    ImmutableArray<UncoveredCallSite> Uncovered = default);
+
+[ExcludeFromCodeCoverage]
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization)]
+[JsonSerializable(typeof(InspectReport))]
+internal sealed partial class InspectJsonContext : JsonSerializerContext;
 
 public sealed record VendorAssemblyHint(
     string AssemblyName,
@@ -39,8 +62,18 @@ public static class InspectCommand
         "netstandard",
     ];
 
-    public static int Execute(string assemblyPath, TextWriter output, TextWriter error, bool includeUncovered = false)
+    public static int Execute(
+        string assemblyPath,
+        TextWriter output,
+        TextWriter error,
+        bool includeUncovered = false,
+        string format = "text")
     {
+        if (!FaultlineCli.TryValidateFormat(format, error))
+        {
+            return 2;
+        }
+
         if (!File.Exists(assemblyPath))
         {
             error.WriteLine($"Assembly not found: '{assemblyPath}'.");
@@ -49,6 +82,29 @@ public static class InspectCommand
 
         var matches = ScanAssembly(assemblyPath, out _);
         var modeReport = RuntimeAsyncModeInspector.InspectFile(assemblyPath);
+        var uncovered = includeUncovered ? UncoveredEscapeScanner.Scan(assemblyPath) : [];
+
+        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            var report = new InspectReport(
+                Path.GetFileName(assemblyPath),
+                matches.Count,
+                modeReport.Mode.ToString(),
+                modeReport.HasMixedAsyncModes,
+                modeReport.RuntimeAsyncMethodCount,
+                modeReport.StateMachineMethodCount,
+                modeReport.CustomAsyncMethodBuilderCount,
+                modeReport.IsAotCompatible,
+                modeReport.IsTrimmable,
+                matches.Select(m => new InspectCallSite(
+                    m.Caller,
+                    $"{m.Rule.SourceType}.{m.Rule.SourceMethod}",
+                    $"{m.Rule.TargetType}.{m.Rule.TargetMethod}")).ToImmutableArray(),
+                uncovered);
+            output.WriteLine(JsonSerializer.Serialize(report, InspectJsonContext.Default.InspectReport));
+            return 0;
+        }
+
         output.WriteLine($"Faultline Inspect: {Path.GetFileName(assemblyPath)} ({matches.Count} interceptable call site(s))");
         var mixedTag = modeReport.HasMixedAsyncModes ? " [mixed-mode]" : string.Empty;
         output.WriteLine(
@@ -60,7 +116,6 @@ public static class InspectCommand
 
         if (includeUncovered)
         {
-            var uncovered = UncoveredEscapeScanner.Scan(assemblyPath);
             var totalSites = uncovered.Sum(u => u.CallCount);
             output.WriteLine($"Uncovered escape-candidate BCL calls: {totalSites} call site(s) across {uncovered.Length} signature(s)");
             foreach (var item in uncovered)

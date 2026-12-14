@@ -42,7 +42,7 @@ See [Schedule Exploration, PCT & DST](https://github.com/bradwestness/Faultline/
 - `src/Faultline.Testing.Core` — Test-framework-agnostic multi-seed simulation runner (`SimRunner`, `SimChaosProfiles`, `SimFaultSchedule`, `SimSeeds`) with zero xUnit dependency (`IsAotCompatible` / `IsTrimmable`; works with xUnit v3, NUnit, MSTest, TUnit).
 - `src/Faultline.Testing` — xUnit v2 integration (`[SimSeeds]` data attribute) re-exporting `Faultline.Testing.Core` via type forwards for seamless 1.x compatibility.
 - `src/Faultline.Analyzers` — Roslyn analyzers (`FL0001`–`FL0012`) flagging non-deterministic escapes (`new Thread`, `Parallel.*`, `Thread.Sleep`, P/Invoke, `unsafe`, `GC.Collect`/finalizers, `ConfigureAwait(false)`), `.NET 11` runtime-async hazards (`RunContinuationsAsynchronously` on `TaskCompletionSource`/`ManualResetValueTaskSourceCore`, custom `[AsyncMethodBuilder]`, blocking sync-over-async inside `async` methods), and Native AOT / trimming conflicts (dynamic IL/loading, `PublishAot`/`PublishTrimmed` with active rewriting).
-- `src/Faultline.Tool` — Global CLI tool (`dotnet tool install -g Faultline.Tool`) with `audit`, `inspect`, and `rewrite`.
+- `src/Faultline.Tool` — Global CLI tool (`dotnet tool install -g Faultline.Tool`) with `audit` (SARIF 2.1.0 + baselines + `--rules`), `inspect`, `rewrite`, `fuzz` (`--start auto`, `--fault-case`), and `replay`, plus a drop-in composite [GitHub Action](https://github.com/bradwestness/Faultline/wiki/GitHub-Action) (`action.yml`).
 - `samples/` — End-to-end distributed-systems samples (`Faultline.Samples.LeaderElection`, `Faultline.Samples.WriteAheadLog`).
 - `tests/Faultline.Tests` — Unit, determinism, IL-rewriting, network, filesystem, Kestrel transport, analyzer, CLI, and sample verification tests across `net10.0` and `net11.0` (with `.NET 11` Runtime Async).
 
@@ -63,19 +63,22 @@ Audit any C# codebase for determinism escapes without modifying a single `.cspro
 # Install the global CLI tool
 dotnet tool install -g Faultline.Tool
 
-# Scan any repo for non-deterministic escapes & AOT/runtime-async hazards (FL0001–FL0011)
-dotnet fl audit ./src
+# Scan any repo for non-deterministic escapes & AOT/runtime-async hazards (FL0001–FL0011) with SARIF + baseline
+dotnet fl audit ./src --sarif faultline.sarif
+dotnet fl audit ./src --baseline .faultline/baseline.sarif --rules FL0001,FL0003,FL0010
 
 # Inspect a compiled assembly for interceptable BCL calls (and any uncovered escape candidates)
 dotnet fl inspect ./bin/Release/net10.0/MyService.dll --uncovered
 
-# Fuzz a simulation test project across 200 deterministic seeds
-dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
+# Fuzz a simulation test project across 200 deterministic seeds (or --start auto for nightly CI)
+dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200 --start auto
 
-# Replay a specific failing seed or PCT/bounded schedule with full trace logging enabled
+# Replay a specific failing seed, schedule, or fault-matrix case with full trace logging enabled
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
-dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --filter PoolRaceTests
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --fault-case isolate:n2 --filter PoolRaceTests
 ```
+
+Or drop the zero-config [GitHub Action](https://github.com/bradwestness/Faultline/wiki/GitHub-Action) (`uses: bradwestness/Faultline@main`) into any workflow for Code Scanning SARIF uploads, PR triage summaries, and nightly fuzzing with automatic traced replay.
 
 ## Quick Example
 

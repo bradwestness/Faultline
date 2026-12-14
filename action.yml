@@ -1,0 +1,206 @@
+name: 'Faultline DST'
+description: 'Zero-config determinism & AOT auditing (SARIF + Code Scanning), deterministic seed fuzzing with auto-replay traces, and IL inspection for .NET.'
+author: 'Brad Westness'
+
+branding:
+  icon: 'activity'
+  color: 'purple'
+
+inputs:
+  mode:
+    description: 'Action mode: audit (static FL0001-FL0011 scan + SARIF), fuzz (multi-seed DST fuzzing + auto-replay), or inspect (IL dry-run + AOT/async metadata).'
+    required: false
+    default: 'audit'
+  path:
+    description: 'Target C# directory/file (audit), simulation test .csproj (fuzz), or compiled .dll (inspect).'
+    required: false
+    default: '.'
+  assemblies:
+    description: 'Optional compiled bin directory (--assemblies) to scan vendor/referenced DLLs for wall-time or seeded-Random calls during audit.'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'Output path for the SARIF 2.1.0 report in audit mode (--sarif).'
+    required: false
+    default: 'faultline.sarif'
+  upload-sarif:
+    description: 'Upload the SARIF report to GitHub Code Scanning in audit mode (requires security-events: write permission).'
+    required: false
+    default: 'true'
+  sarif-category:
+    description: 'Category identifier for GitHub Code Scanning SARIF upload.'
+    required: false
+    default: 'faultline'
+  baseline:
+    description: 'Optional path to a SARIF baseline file (--baseline) so audit fails only on newly introduced findings.'
+    required: false
+    default: ''
+  rules:
+    description: 'Optional comma-separated list of rule IDs or prefixes to filter in audit mode (--rules, e.g. FL0001,FL0003,FL0010).'
+    required: false
+    default: ''
+  warn-only:
+    description: 'Report audit findings without failing the step (--warn-only).'
+    required: false
+    default: 'false'
+  seeds:
+    description: 'Number of deterministic seeds to explore in fuzz mode (--seeds).'
+    required: false
+    default: '25'
+  start-seed:
+    description: 'Starting seed in fuzz mode (unsigned integer or "auto" for a daily rotating seed window).'
+    required: false
+    default: '1'
+  filter:
+    description: 'Optional dotnet test --filter expression in fuzz mode.'
+    required: false
+    default: ''
+  fault-case:
+    description: 'Optional Faultline fault-matrix case name (FAULTLINE_FAULT_CASE) in fuzz mode.'
+    required: false
+    default: ''
+  replay-on-failure:
+    description: 'Automatically run dotnet fl replay with FAULTLINE_TRACE=1 when fuzz mode hits a failing seed.'
+    required: false
+    default: 'true'
+  trace-file:
+    description: 'Output file path for captured replay trace output when fuzz mode fails.'
+    required: false
+    default: 'faultline-replay-trace.log'
+  uncovered:
+    description: 'Include uncovered escape-candidate BCL calls (--uncovered) in inspect mode.'
+    required: false
+    default: 'true'
+  tool-version:
+    description: 'Optional Faultline.Tool NuGet version to install (defaults to latest stable).'
+    required: false
+    default: ''
+  tool-source:
+    description: 'Optional NuGet package source (URL or local directory) for installing Faultline.Tool.'
+    required: false
+    default: ''
+  tool-command:
+    description: 'Optional pre-installed executable path for dotnet-fl (skips dotnet tool install when set).'
+    required: false
+    default: ''
+  write-summary:
+    description: 'Write a Markdown triage summary table to the GitHub Actions job summary.'
+    required: false
+    default: 'true'
+  annotations:
+    description: 'Emit GitHub Actions workflow annotations in audit mode (auto = emit when upload-sarif is false, always, never).'
+    required: false
+    default: 'auto'
+  fail-on-error:
+    description: 'Fail the workflow step when Faultline reports failures or new audit findings.'
+    required: false
+    default: 'true'
+
+outputs:
+  passed:
+    description: 'Whether the Faultline check passed (true or false).'
+    value: ${{ steps.run.outputs.passed }}
+  exit-code:
+    description: 'Normalized exit code returned by dotnet-fl.'
+    value: ${{ steps.run.outputs.exit-code }}
+  mode:
+    description: 'Resolved action mode (audit, fuzz, or inspect).'
+    value: ${{ steps.run.outputs.mode }}
+  sarif-file:
+    description: 'Path to the generated SARIF 2.1.0 file (audit mode).'
+    value: ${{ steps.run.outputs.sarif-file }}
+  total:
+    description: 'Total number of active findings (audit mode).'
+    value: ${{ steps.run.outputs.total }}
+  warnings:
+    description: 'Number of warning-level findings (audit mode).'
+    value: ${{ steps.run.outputs.warnings }}
+  notes:
+    description: 'Number of info/note-level findings (audit mode).'
+    value: ${{ steps.run.outputs.notes }}
+  new-count:
+    description: 'Number of new findings compared to baseline (audit mode).'
+    value: ${{ steps.run.outputs.new-count }}
+  baselined-count:
+    description: 'Number of baselined findings matched (audit mode).'
+    value: ${{ steps.run.outputs.baselined-count }}
+  resolved-count:
+    description: 'Number of baseline findings resolved (audit mode).'
+    value: ${{ steps.run.outputs.resolved-count }}
+  failing-seed:
+    description: 'First failing seed encountered (fuzz mode, empty when passed).'
+    value: ${{ steps.run.outputs.failing-seed }}
+  replay-command:
+    description: 'Exact local replay command when fuzz mode detects a failing seed.'
+    value: ${{ steps.run.outputs.replay-command }}
+  trace-file:
+    description: 'Path to the captured replay trace log when fuzz mode fails and replay-on-failure is true.'
+    value: ${{ steps.run.outputs.trace-file }}
+  interceptable-count:
+    description: 'Number of interceptable BCL call sites detected (inspect mode).'
+    value: ${{ steps.run.outputs.interceptable-count }}
+  uncovered-count:
+    description: 'Total uncovered escape-candidate BCL call sites detected (inspect mode).'
+    value: ${{ steps.run.outputs.uncovered-count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Faultline
+      id: run
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PYTHONUTF8: '1'
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_ASSEMBLIES: ${{ inputs.assemblies }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_RULES: ${{ inputs.rules }}
+        INPUT_WARN_ONLY: ${{ inputs.warn-only }}
+        INPUT_SEEDS: ${{ inputs.seeds }}
+        INPUT_START_SEED: ${{ inputs.start-seed }}
+        INPUT_FILTER: ${{ inputs.filter }}
+        INPUT_FAULT_CASE: ${{ inputs.fault-case }}
+        INPUT_REPLAY_ON_FAILURE: ${{ inputs.replay-on-failure }}
+        INPUT_TRACE_FILE: ${{ inputs.trace-file }}
+        INPUT_UNCOVERED: ${{ inputs.uncovered }}
+        INPUT_TOOL_VERSION: ${{ inputs.tool-version }}
+        INPUT_TOOL_SOURCE: ${{ inputs.tool-source }}
+        INPUT_TOOL_COMMAND: ${{ inputs.tool-command }}
+        INPUT_WRITE_SUMMARY: ${{ inputs.write-summary }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: |
+        PYTHON_BIN=""
+        for candidate in python3 python; do
+          if candidate_path="$(command -v "$candidate" 2>/dev/null)" \
+            && "$candidate_path" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+            PYTHON_BIN="$candidate_path"
+            break
+          fi
+        done
+        if [[ -z "$PYTHON_BIN" ]]; then
+          echo "::error::Faultline action requires Python 3.9 or newer on PATH." >&2
+          exit 1
+        fi
+        "$PYTHON_BIN" "${ACTION_PATH}/scripts/faultline-action.py"
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: steps.run.outputs.should-upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.run.outputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Enforce Faultline Result
+      if: steps.run.outputs.should-fail == 'true'
+      shell: bash
+      env:
+        CHECK_EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        CHECK_MODE: ${{ steps.run.outputs.mode }}
+      run: |
+        echo "Faultline (${CHECK_MODE:-audit}) failed (exit code: ${CHECK_EXIT_CODE:-1}). See job summary or Code Scanning results for details." >&2
+        exit "${CHECK_EXIT_CODE:-1}"
