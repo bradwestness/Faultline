@@ -38,3 +38,14 @@ FL0007 | Faultline.Determinism | Info | Faultline.Determinism | Warning | NonDet
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 FL0008 | Faultline.Determinism | Info | RuntimeAsyncHazardAnalyzer
+
+## Release 2.1.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+FL0009 | Faultline.Determinism | Info | RuntimeAsyncHazardAnalyzer
+FL0010 | Faultline.Determinism | Warning | RuntimeAsyncHazardAnalyzer
+FL0011 | Faultline.AotCompatibility | Info | AotTrimCompatibilityAnalyzer
+FL0012 | Faultline.AotCompatibility | Warning | AotTrimCompatibilityAnalyzer

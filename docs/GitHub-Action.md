@@ -21,7 +21,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - uses: bradwestness/Faultline@main
+      - uses: bradwestness/Faultline@v2
         with:
           mode: audit
           path: ./src
@@ -57,7 +57,7 @@ jobs:
         run: dotnet build tests/MyApp.SimTests/MyApp.SimTests.csproj -c Release
 
       - id: fuzz
-        uses: bradwestness/Faultline@main
+        uses: bradwestness/Faultline@v2
         with:
           mode: fuzz
           path: tests/MyApp.SimTests/MyApp.SimTests.csproj
@@ -78,7 +78,7 @@ If any seed fails, the action automatically re-runs `dotnet fl replay --seed <S>
 ## 3. Compiled Assembly IL Inspection (`mode: inspect`)
 
 ```yaml
-- uses: bradwestness/Faultline@main
+- uses: bradwestness/Faultline@v2
   with:
     mode: inspect
     path: src/MyService/bin/Release/net10.0/MyService.dll
