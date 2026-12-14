@@ -171,26 +171,27 @@
 
     <section class="section section-alt">
       <div class="container">
-        <h2>Try the CLI in 10 Seconds</h2>
+        <h2>Try the CLI or GitHub Action in 10 Seconds</h2>
         <p class="section-lead">
-          Audit any C# codebase for determinism escapes without modifying a single <code>.csproj</code>, fuzz across
-          hundreds of seeds, or replay an exact failing seed with trace output enabled.
+          Audit any C# codebase for determinism escapes (with SARIF 2.1.0, baselines &amp; GitHub Code Scanning via
+          <code>uses: bradwestness/Faultline@main</code>), fuzz across hundreds of seeds, or replay an exact failing
+          seed with trace output enabled.
         </p>
         <pre class="code-block"><code><span class="tok-cm"># Install the global CLI tool</span>
 dotnet tool install -g Faultline.Tool
 
 <span class="tok-cm"># Scan any repo for non-deterministic escapes &amp; AOT/runtime-async hazards (FL0001–FL0011)</span>
-dotnet fl audit ./src
+dotnet fl audit ./src --sarif faultline.sarif
 
 <span class="tok-cm"># Inspect a compiled assembly for interceptable BCL calls &amp; uncovered escapes</span>
 dotnet fl inspect ./bin/Release/net10.0/MyService.dll --uncovered
 
-<span class="tok-cm"># Fuzz a simulation test project across 200 deterministic seeds</span>
-dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200
+<span class="tok-cm"># Fuzz a simulation test project across 200 deterministic seeds (or --start auto in nightly CI)</span>
+dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200 --start auto
 
-<span class="tok-cm"># Replay a specific failing seed or PCT/bounded schedule with full trace logging</span>
+<span class="tok-cm"># Replay a specific failing seed, schedule, or fault-matrix case with full trace logging</span>
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
-dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --filter PoolRaceTests</code></pre>
+dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --fault-case isolate:n2 --filter PoolRaceTests</code></pre>
       </div>
     </section>
 

@@ -1,27 +1,36 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using Faultline.Analyzers;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Faultline.Tool;
 
-public sealed record AuditFinding(string RuleId, string FilePath, int Line, string Message);
+public sealed record AuditFinding(
+    string RuleId,
+    string FilePath,
+    int Line,
+    string Message,
+    string Severity = "warning",
+    int Column = 1);
 
 public sealed record AuditReport(
     string Target,
     int FilesScanned,
     ImmutableArray<AuditFinding> Findings,
-    ImmutableArray<VendorAssemblyHint> VendorAssemblyHints = default);
+    ImmutableArray<VendorAssemblyHint> VendorAssemblyHints = default,
+    bool Passed = false,
+    int Errors = 0,
+    int Warnings = 0,
+    int Notes = 0,
+    AuditBaselineSummary? Baseline = null);
 
-[ExcludeFromCodeCoverage]
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization)]
-[JsonSerializable(typeof(AuditReport))]
-internal sealed partial class AuditJsonContext : JsonSerializerContext;
+public sealed record AuditOptions(
+    string TargetPath,
+    string Format = "text",
+    string? AssembliesDirectory = null,
+    string? SarifPath = null,
+    string? BaselinePath = null,
+    ImmutableArray<string> RulesFilter = default,
+    bool WarnOnly = false,
+    string? BaseDirectory = null);
 
 public static class AuditCommand
 {
@@ -31,83 +40,126 @@ public static class AuditCommand
         TextWriter output,
         TextWriter error,
         string? assembliesDirectory = null)
+        => Execute(new AuditOptions(targetPath, format, assembliesDirectory), output, error);
+
+    public static int Execute(AuditOptions options, TextWriter output, TextWriter error)
     {
-        var files = CollectSourceFiles(targetPath);
-        if (files.Count == 0)
+        ArgumentNullException.ThrowIfNull(options);
+        if (!FaultlineCli.TryValidateFormat(options.Format, error))
         {
-            error.WriteLine($"No C# source files found at '{targetPath}'.");
             return 2;
         }
 
-        var vendorHints = ImmutableArray<VendorAssemblyHint>.Empty;
-        if (assembliesDirectory is not null)
+        var files = CollectSourceFiles(options.TargetPath);
+        if (files.Count == 0)
         {
-            if (!Directory.Exists(assembliesDirectory))
-            {
-                error.WriteLine($"Assemblies directory not found: '{assembliesDirectory}'.");
-                return 2;
-            }
-
-            vendorHints = InspectCommand.ScanVendorAssemblies(assembliesDirectory);
+            error.WriteLine($"No C# source files found at '{options.TargetPath}'.");
+            return 2;
         }
 
-        var findings = AnalyzeFiles(files);
-        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        if (!TryLoadVendorHints(options.AssembliesDirectory, error, out var vendorHints))
         {
-            var report = new AuditReport(targetPath, files.Count, findings, vendorHints);
-            output.WriteLine(JsonSerializer.Serialize(report, AuditJsonContext.Default.AuditReport));
-        }
-        else
-        {
-            WriteTextReport(targetPath, files.Count, findings, vendorHints, output);
+            return 2;
         }
 
-        return findings.IsEmpty ? 0 : 1;
+        if (!TryLoadBaseline(options.BaselinePath, error, out var baselineIndex))
+        {
+            return 2;
+        }
+
+        var baseDirectory = string.IsNullOrWhiteSpace(options.BaseDirectory)
+            ? SarifUriMapper.ResolveBaseDirectory(options.TargetPath)
+            : Path.GetFullPath(options.BaseDirectory);
+        var rawFindings = FilterByRules(AuditAnalyzerRunner.AnalyzeFiles(files), options.RulesFilter);
+
+        AuditBaselineSummary? baselineSummary = null;
+        var activeFindings = rawFindings;
+        if (baselineIndex is not null)
+        {
+            (activeFindings, baselineSummary) = AuditSarif.ApplyBaseline(rawFindings, baselineIndex, baseDirectory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.SarifPath))
+        {
+            AuditSarif.WriteSarif(options.SarifPath, activeFindings, AuditAnalyzerRunner.AllDescriptors, baseDirectory);
+        }
+
+        var passed = options.WarnOnly || activeFindings.IsEmpty;
+        var report = AuditReportWriter.BuildReport(options.TargetPath, files.Count, activeFindings, vendorHints, passed, baselineSummary);
+        AuditReportWriter.Write(report, options.Format, options.WarnOnly, output);
+        return passed ? 0 : 1;
     }
 
-    private static void WriteTextReport(
-        string targetPath,
-        int fileCount,
-        ImmutableArray<AuditFinding> findings,
-        ImmutableArray<VendorAssemblyHint> vendorHints,
-        TextWriter output)
+    private static bool TryLoadVendorHints(
+        string? assembliesDirectory,
+        TextWriter error,
+        out ImmutableArray<VendorAssemblyHint> vendorHints)
     {
-        output.WriteLine($"Faultline Audit: scanned {fileCount} file(s) in '{targetPath}'");
-        if (findings.IsEmpty)
+        vendorHints = [];
+        if (assembliesDirectory is null)
         {
-            output.WriteLine("PASS: No non-deterministic escapes or AOT/runtime-async hazards detected.");
+            return true;
         }
-        else
+
+        if (!Directory.Exists(assembliesDirectory))
         {
-            foreach (var finding in findings)
+            error.WriteLine($"Assemblies directory not found: '{assembliesDirectory}'.");
+            return false;
+        }
+
+        vendorHints = InspectCommand.ScanVendorAssemblies(assembliesDirectory);
+        return true;
+    }
+
+    private static bool TryLoadBaseline(string? baselinePath, TextWriter error, out BaselineIndex? baseline)
+    {
+        baseline = null;
+        if (string.IsNullOrWhiteSpace(baselinePath))
+        {
+            return true;
+        }
+
+        if (!File.Exists(baselinePath))
+        {
+            error.WriteLine($"Baseline SARIF file not found: '{baselinePath}'.");
+            return false;
+        }
+
+        try
+        {
+            baseline = AuditSarif.LoadBaseline(baselinePath);
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            error.WriteLine($"Invalid baseline SARIF file '{baselinePath}': {ex.Message}");
+            return false;
+        }
+    }
+
+    private static ImmutableArray<AuditFinding> FilterByRules(
+        ImmutableArray<AuditFinding> findings,
+        ImmutableArray<string> rulesFilter)
+    {
+        if (rulesFilter.IsDefaultOrEmpty)
+        {
+            return findings;
+        }
+
+        var filtered = ImmutableArray.CreateBuilder<AuditFinding>();
+        foreach (var finding in findings)
+        {
+            foreach (var rule in rulesFilter)
             {
-                output.WriteLine($"  [{finding.RuleId}] {finding.FilePath}:{finding.Line} — {finding.Message}");
-            }
-
-            output.WriteLine($"FAIL: {findings.Length} non-deterministic escape(s) found.");
-        }
-
-        if (!vendorHints.IsEmpty)
-        {
-            output.WriteLine($"Vendor / Referenced Assembly Hints ({vendorHints.Length} assembly/assemblies with wall-time or seeded-Random calls):");
-            foreach (var hint in vendorHints)
-            {
-                if (hint.WallTimeCallCount > 0)
+                if (finding.RuleId.StartsWith(rule, StringComparison.OrdinalIgnoreCase))
                 {
-                    output.WriteLine($"  {hint.FileName} — {hint.WallTimeCallCount} wall-time call site(s) ({string.Join(", ", hint.DistinctApis)})");
-                    output.WriteLine($"    Hint: add '{hint.AssemblyName}' to <FaultlineRewriteAssemblies> if simulated code depends on its time/expiration behavior.");
-                }
-                else
-                {
-                    output.WriteLine($"  {hint.FileName} — {hint.SeededRandomCallCount} seeded 'new Random(int)' call site(s)");
-                }
-
-                if (hint.SeededRandomCallCount > 0)
-                {
-                    output.WriteLine($"    Hint: found {hint.SeededRandomCallCount} seeded 'new Random(int)' call(s); set <FaultlineRewriteSeededRandom>true</FaultlineRewriteSeededRandom> (and include '{hint.AssemblyName}' in <FaultlineRewriteAssemblies>) if it caches Random instances across simulation runs.");
+                    filtered.Add(finding);
+                    break;
                 }
             }
         }
+
+        return filtered.ToImmutable();
     }
 
     private static List<string> CollectSourceFiles(string targetPath)
@@ -133,71 +185,5 @@ public static class AuditCommand
         var normalized = path.Replace('\\', '/');
         return normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase)
             || normalized.Contains("/bin/", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static ImmutableArray<AuditFinding> AnalyzeFiles(List<string> files)
-    {
-        var trees = new SyntaxTree[files.Count];
-        for (var i = 0; i < files.Count; i++)
-        {
-            trees[i] = CSharpSyntaxTree.ParseText(File.ReadAllText(files[i]), path: files[i]);
-        }
-
-        var compilation = CSharpCompilation.Create(
-            "FaultlineAuditTarget",
-            trees,
-            LoadBclReferences(),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-
-        var withAnalyzers = compilation.WithAnalyzers(
-        [
-            new NonDeterminismAnalyzer(),
-            new RuntimeAsyncHazardAnalyzer(),
-            new AotTrimCompatibilityAnalyzer(),
-        ]);
-        var diagnostics = withAnalyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
-        return ToFindings(diagnostics);
-    }
-
-    private static ImmutableArray<AuditFinding> ToFindings(ImmutableArray<Diagnostic> diagnostics)
-    {
-        var findings = new List<AuditFinding>(diagnostics.Length);
-        foreach (var diagnostic in diagnostics)
-        {
-            var span = diagnostic.Location.GetLineSpan();
-            findings.Add(new AuditFinding(
-                diagnostic.Id,
-                span.Path,
-                span.StartLinePosition.Line + 1,
-                diagnostic.GetMessage(CultureInfo.InvariantCulture)));
-        }
-
-        findings.Sort(static (a, b) =>
-        {
-            var cmp = StringComparer.Ordinal.Compare(a.FilePath, b.FilePath);
-            return cmp != 0 ? cmp : a.Line.CompareTo(b.Line);
-        });
-
-        return [.. findings];
-    }
-
-    private static MetadataReference[] LoadBclReferences()
-    {
-        var tpa = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? string.Empty)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-
-        var references = new List<MetadataReference>();
-        foreach (var path in tpa)
-        {
-            var name = Path.GetFileName(path);
-            if (name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("mscorlib.dll", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("netstandard.dll", StringComparison.OrdinalIgnoreCase))
-            {
-                references.Add(MetadataReference.CreateFromFile(path));
-            }
-        }
-
-        return [.. references];
     }
 }

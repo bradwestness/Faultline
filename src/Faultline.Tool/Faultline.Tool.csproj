@@ -12,6 +12,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Faultline.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AsmResolver.DotNet" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <ProjectReference Include="..\Faultline.Rewriter\Faultline.Rewriter.csproj" />

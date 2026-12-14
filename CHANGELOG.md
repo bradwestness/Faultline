@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Zero-Config GitHub Action (`action.yml`, `scripts/faultline-action.py`) & CLI CI Upgrades (`Faultline.Tool`):**
+  - Added composite GitHub Action **`bradwestness/Faultline`** supporting three modes: `audit` (zero-`.csproj` `FL0001`–`FL0011` scan with SARIF 2.1.0 upload to GitHub Code Scanning, baseline diffing, Markdown PR job summaries, and workflow annotations), `fuzz` (PR or nightly deterministic seed exploration with automatic `FAULTLINE_TRACE=1` replay and trace-file capture on failure), and `inspect` (compiled assembly async-mode, AOT/trimming, and uncovered-escape summary).
+  - Upgraded `dotnet fl audit` with `--sarif <path>`, multiset-accurate `--baseline <sarif>` (content-based `faultline/v1` SHA-256 fingerprints), `--rules <ids>`, and `--warn-only`.
+  - Upgraded `dotnet fl fuzz` & `replay` with `--fault-case <name>` (`FAULTLINE_FAULT_CASE`), `--start auto` (deterministic daily rotating seed window), `--format json`, strict flag/filter validation, `ArgumentList` invocation, and ambient `FAULTLINE_*` env sanitization; added `--format json` to `dotnet fl inspect`.
+  - Added Python unit tests (`scripts/test_faultline_action.py`), end-to-end GitHub Action CI smoke tests in `.github/workflows/ci.yml`, and [`docs/GitHub-Action.md`](docs/GitHub-Action.md).
 - **Native AOT & Trimming Readiness (`Faultline`, `Faultline.Testing.Core`, `Faultline.AspNetCore`):** Enabled `<IsAotCompatible>true</IsAotCompatible>` across the runtime, testing core, and Kestrel transport packages with zero `IL2xxx`/`IL3xxx` warnings by replacing private `HttpContent.SerializeToStreamAsync` reflection in `SimHttp2ClientConnection` with zero-reflection `[UnsafeAccessor]` and tagging `SimHost` precondition exceptions via `Exception.Data` instead of `Exception.TargetSite`.
 - **Expanded Runtime-Async & AOT/Trimming Roslyn Analyzers (`FL0008`–`FL0012`):**
   - Expanded **`FL0008`** (`RuntimeAsyncHazardAnalyzer`) to also catch derived `TaskCompletionSource` / `TaskCompletionSource<T>` `: base(..., TaskCreationOptions.RunContinuationsAsynchronously)` initializers and `ManualResetValueTaskSourceCore<T>.RunContinuationsAsynchronously = true` (in both production libraries and test harnesses under `runtime-async=on`).

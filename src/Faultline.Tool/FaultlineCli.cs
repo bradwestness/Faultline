@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Faultline.Rewriter;
 
@@ -31,55 +32,169 @@ public static class FaultlineCli
         };
     }
 
+    internal static bool TryValidateFormat(string format, TextWriter stderr)
+    {
+        if (string.Equals(format, "text", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        stderr.WriteLine($"Invalid --format '{format}'. Expected 'text' or 'json'.");
+        return false;
+    }
+
     private static int RunAudit(string[] args, TextWriter stdout, TextWriter stderr)
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json] [--assemblies <bin-dir>]");
+            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json] [--assemblies <bin-dir>] [--sarif <path>] [--baseline <path>] [--rules <ids>] [--warn-only]");
             return 2;
         }
 
-        var target = args[0];
+        if (!TryParseAuditOptions(args, stderr, out var options))
+        {
+            return 2;
+        }
+
+        return AuditCommand.Execute(options, stdout, stderr);
+    }
+
+    private static bool TryParseAuditOptions(string[] args, TextWriter stderr, out AuditOptions options)
+    {
+        options = new AuditOptions(string.Empty);
+        string? target = null;
         var format = "text";
         string? assembliesDir = null;
-        for (var i = 1; i < args.Length; i++)
+        string? sarifPath = null;
+        string? baselinePath = null;
+        var rules = ImmutableArray<string>.Empty;
+        var warnOnly = false;
+
+        for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--format" && i + 1 < args.Length)
+            var arg = args[i];
+            if (arg == "--warn-only")
             {
-                format = args[++i];
+                warnOnly = true;
+                continue;
             }
-            else if (args[i] == "--assemblies" && i + 1 < args.Length)
+
+            if (arg is "--format" or "--assemblies" or "--sarif" or "--baseline" or "--rules")
             {
-                assembliesDir = args[++i];
+                if (!TryReadOptionValue(args, ref i, stderr, out var value))
+                {
+                    return false;
+                }
+
+                if (!ApplyAuditValueOption(arg, value, stderr, ref format, ref assembliesDir, ref sarifPath, ref baselinePath, ref rules))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!TryAssignPositional(arg, ref target, stderr))
+            {
+                return false;
             }
         }
 
-        return AuditCommand.Execute(target, format, stdout, stderr, assembliesDir);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            stderr.WriteLine("Usage: dotnet fl audit <path> [--format text|json] [--assemblies <bin-dir>] [--sarif <path>] [--baseline <path>] [--rules <ids>] [--warn-only]");
+            return false;
+        }
+
+        options = new AuditOptions(target, format, assembliesDir, sarifPath, baselinePath, rules, warnOnly);
+        return true;
+    }
+
+    private static bool ApplyAuditValueOption(
+        string option,
+        string value,
+        TextWriter stderr,
+        ref string format,
+        ref string? assembliesDir,
+        ref string? sarifPath,
+        ref string? baselinePath,
+        ref ImmutableArray<string> rules)
+    {
+        switch (option)
+        {
+            case "--format":
+                if (!TryValidateFormat(value, stderr))
+                {
+                    return false;
+                }
+
+                format = value;
+                return true;
+            case "--assemblies":
+                assembliesDir = value;
+                return true;
+            case "--sarif":
+                sarifPath = value;
+                return true;
+            case "--baseline":
+                baselinePath = value;
+                return true;
+            case "--rules":
+                return TryParseRules(value, stderr, out rules);
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryParseRules(string raw, TextWriter stderr, out ImmutableArray<string> rules)
+    {
+        rules = raw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToImmutableArray();
+        if (rules.IsEmpty)
+        {
+            stderr.WriteLine($"Invalid --rules '{raw}'. Expected one or more comma-separated rule IDs or prefixes.");
+            return false;
+        }
+
+        return true;
     }
 
     private static int RunInspect(string[] args, TextWriter stdout, TextWriter stderr)
     {
         string? assemblyPath = null;
         var includeUncovered = false;
-        foreach (var arg in args)
+        var format = "text";
+
+        for (var i = 0; i < args.Length; i++)
         {
+            var arg = args[i];
             if (arg == "--uncovered")
             {
                 includeUncovered = true;
             }
-            else
+            else if (arg == "--format")
             {
-                assemblyPath ??= arg;
+                if (!TryReadOptionValue(args, ref i, stderr, out var value) || !TryValidateFormat(value, stderr))
+                {
+                    return 2;
+                }
+
+                format = value;
+            }
+            else if (!TryAssignPositional(arg, ref assemblyPath, stderr))
+            {
+                return 2;
             }
         }
 
         if (string.IsNullOrWhiteSpace(assemblyPath))
         {
-            stderr.WriteLine("Usage: dotnet fl inspect <assembly.dll> [--uncovered]");
+            stderr.WriteLine("Usage: dotnet fl inspect <assembly.dll> [--uncovered] [--format text|json]");
             return 2;
         }
 
-        return InspectCommand.Execute(assemblyPath, stdout, stderr, includeUncovered);
+        return InspectCommand.Execute(assemblyPath, stdout, stderr, includeUncovered, format);
     }
 
     private static int RunFuzz(
@@ -90,34 +205,107 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet fl fuzz <test-project> [--seeds N] [--start S] [--filter F]");
+            stderr.WriteLine("Usage: dotnet fl fuzz <test-project> [--seeds N] [--start S|auto] [--filter F] [--fault-case C] [--format text|json]");
             return 2;
         }
 
-        var target = args[0];
+        string? target = null;
         var seeds = 10;
         var start = 1UL;
         string? filter = null;
+        string? faultCase = null;
+        var format = "text";
 
-        for (var i = 1; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--seeds" && i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeeds))
+            var arg = args[i];
+            if (arg is "--seeds" or "--start" or "--filter" or "--fault-case" or "--format")
             {
-                seeds = parsedSeeds;
-                i++;
+                if (!TryReadOptionValue(args, ref i, stderr, out var value)
+                    || !ApplyFuzzValueOption(arg, value, stderr, ref seeds, ref start, ref filter, ref faultCase, ref format))
+                {
+                    return 2;
+                }
+
+                continue;
             }
-            else if (args[i] == "--start" && i + 1 < args.Length && ulong.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedStart))
+
+            if (!TryAssignPositional(arg, ref target, stderr))
             {
-                start = parsedStart;
-                i++;
-            }
-            else if (args[i] == "--filter" && i + 1 < args.Length)
-            {
-                filter = args[++i];
+                return 2;
             }
         }
 
-        return FuzzCommand.ExecuteFuzz(target, seeds, start, filter, stdout, stderr, testRunner);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            stderr.WriteLine("Usage: dotnet fl fuzz <test-project> [--seeds N] [--start S|auto] [--filter F] [--fault-case C] [--format text|json]");
+            return 2;
+        }
+
+        return FuzzCommand.ExecuteFuzz(target, seeds, start, filter, stdout, stderr, testRunner, faultCase, format);
+    }
+
+    private static bool ApplyFuzzValueOption(
+        string option,
+        string value,
+        TextWriter stderr,
+        ref int seeds,
+        ref ulong start,
+        ref string? filter,
+        ref string? faultCase,
+        ref string format)
+    {
+        switch (option)
+        {
+            case "--seeds":
+                if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out seeds))
+                {
+                    stderr.WriteLine($"Invalid --seeds '{value}'. Expected a positive integer.");
+                    return false;
+                }
+
+                return true;
+            case "--start":
+                return TryParseStartSeed(value, stderr, out start);
+            case "--filter":
+                if (!FuzzCommand.TryValidateFilter(value, stderr))
+                {
+                    return false;
+                }
+
+                filter = value;
+                return true;
+            case "--fault-case":
+                faultCase = value;
+                return true;
+            case "--format":
+                if (!TryValidateFormat(value, stderr))
+                {
+                    return false;
+                }
+
+                format = value;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryParseStartSeed(string rawStart, TextWriter stderr, out ulong start)
+    {
+        if (string.Equals(rawStart, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            start = FuzzCommand.ComputeDailyStartSeed(DateOnly.FromDateTime(TimeProvider.System.GetUtcNow().UtcDateTime));
+            return true;
+        }
+
+        if (ulong.TryParse(rawStart, NumberStyles.Integer, CultureInfo.InvariantCulture, out start))
+        {
+            return true;
+        }
+
+        stderr.WriteLine($"Invalid --start '{rawStart}'. Expected an unsigned integer or 'auto'.");
+        return false;
     }
 
     private static int RunReplay(
@@ -128,30 +316,40 @@ public static class FaultlineCli
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: dotnet fl replay <test-project> (--seed <seed> | --schedule <id>) [--filter F]");
+            stderr.WriteLine("Usage: dotnet fl replay <test-project> (--seed <seed> | --schedule <id>) [--fault-case C] [--filter F]");
             return 2;
         }
 
-        var target = args[0];
+        string? target = null;
         ulong? seed = null;
         string? scheduleRaw = null;
+        string? faultCase = null;
         string? filter = null;
 
-        for (var i = 1; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--seed" && i + 1 < args.Length && ulong.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeed))
+            var arg = args[i];
+            if (arg is "--seed" or "--schedule" or "--fault-case" or "--filter")
             {
-                seed = parsedSeed;
-                i++;
+                if (!TryReadOptionValue(args, ref i, stderr, out var value)
+                    || !ApplyReplayValueOption(arg, value, stderr, ref seed, ref scheduleRaw, ref faultCase, ref filter))
+                {
+                    return 2;
+                }
+
+                continue;
             }
-            else if (args[i] == "--schedule" && i + 1 < args.Length)
+
+            if (!TryAssignPositional(arg, ref target, stderr))
             {
-                scheduleRaw = args[++i];
+                return 2;
             }
-            else if (args[i] == "--filter" && i + 1 < args.Length)
-            {
-                filter = args[++i];
-            }
+        }
+
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            stderr.WriteLine("Usage: dotnet fl replay <test-project> (--seed <seed> | --schedule <id>) [--fault-case C] [--filter F]");
+            return 2;
         }
 
         if (scheduleRaw is not null)
@@ -162,7 +360,7 @@ public static class FaultlineCli
                 return 2;
             }
 
-            return FuzzCommand.ExecuteReplaySchedule(target, normalizedSchedule, scheduleSeed, filter, stdout, testRunner);
+            return FuzzCommand.ExecuteReplaySchedule(target, normalizedSchedule, scheduleSeed, filter, stdout, testRunner, faultCase, stderr);
         }
 
         if (seed is null)
@@ -171,7 +369,77 @@ public static class FaultlineCli
             return 2;
         }
 
-        return FuzzCommand.ExecuteReplay(target, seed.Value, filter, stdout, testRunner);
+        return FuzzCommand.ExecuteReplay(target, seed.Value, filter, stdout, testRunner, faultCase, stderr);
+    }
+
+    private static bool ApplyReplayValueOption(
+        string option,
+        string value,
+        TextWriter stderr,
+        ref ulong? seed,
+        ref string? scheduleRaw,
+        ref string? faultCase,
+        ref string? filter)
+    {
+        switch (option)
+        {
+            case "--seed":
+                if (!ulong.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeed))
+                {
+                    stderr.WriteLine($"Invalid --seed '{value}'. Expected an unsigned integer.");
+                    return false;
+                }
+
+                seed = parsedSeed;
+                return true;
+            case "--schedule":
+                scheduleRaw = value;
+                return true;
+            case "--fault-case":
+                faultCase = value;
+                return true;
+            case "--filter":
+                if (!FuzzCommand.TryValidateFilter(value, stderr))
+                {
+                    return false;
+                }
+
+                filter = value;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryReadOptionValue(string[] args, ref int index, TextWriter stderr, out string value)
+    {
+        if (index + 1 >= args.Length)
+        {
+            stderr.WriteLine($"Missing value for option '{args[index]}'.");
+            value = string.Empty;
+            return false;
+        }
+
+        value = args[++index];
+        return true;
+    }
+
+    private static bool TryAssignPositional(string arg, ref string? target, TextWriter stderr)
+    {
+        if (arg.StartsWith('-'))
+        {
+            stderr.WriteLine($"Unknown option: '{arg}'.");
+            return false;
+        }
+
+        if (target is not null)
+        {
+            stderr.WriteLine($"Unexpected argument: '{arg}'.");
+            return false;
+        }
+
+        target = arg;
+        return true;
     }
 
     private static int UnknownCommand(string command, TextWriter stderr)
@@ -185,10 +453,10 @@ public static class FaultlineCli
     {
         writer.WriteLine("Faultline CLI — Deterministic Simulation Testing for .NET");
         writer.WriteLine("Usage:");
-        writer.WriteLine("  dotnet fl audit <path> [--format text|json] [--assemblies <dir>]  Scan C# source (and optional bin dir) for escapes");
-        writer.WriteLine("  dotnet fl inspect <assembly.dll> [--uncovered]           Dry-run IL inspection of interceptable (and uncovered) BCL calls");
-        writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...                  Rewrite compiled assemblies for simulation");
-        writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S]    Explore N deterministic seeds");
-        writer.WriteLine("  dotnet fl replay <test-project> --seed <S> | --schedule <id>  Replay a failing seed or schedule with tracing enabled");
+        writer.WriteLine("  dotnet fl audit <path> [--format text|json] [--assemblies <dir>] [--sarif <path>] [--baseline <path>] [--rules <ids>] [--warn-only]");
+        writer.WriteLine("  dotnet fl inspect <assembly.dll> [--uncovered] [--format text|json]");
+        writer.WriteLine("  dotnet fl rewrite --faultline <dll> ...");
+        writer.WriteLine("  dotnet fl fuzz <test-project> [--seeds N] [--start S|auto] [--filter F] [--fault-case C] [--format text|json]");
+        writer.WriteLine("  dotnet fl replay <test-project> (--seed <S> | --schedule <id>) [--fault-case C] [--filter F]");
     }
 }

@@ -169,4 +169,51 @@ public sealed class DnsTraceAndFuzzTests
         Assert.Equal("3", replayEnv!["FAULTLINE_SEED"]);
         Assert.Equal("1", replayEnv!["FAULTLINE_TRACE"]);
     }
+
+    [Fact]
+    public void FuzzCommand_CreateDotnetTestStartInfo_ClearsAmbientFaultlineEnvironmentVariables()
+    {
+        var prevSeed = Environment.GetEnvironmentVariable("FAULTLINE_SEED");
+        var prevSchedule = Environment.GetEnvironmentVariable("FAULTLINE_SCHEDULE");
+        var prevFaultCase = Environment.GetEnvironmentVariable("FAULTLINE_FAULT_CASE");
+        var prevTrace = Environment.GetEnvironmentVariable("FAULTLINE_TRACE");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("FAULTLINE_SEED", "999");
+            Environment.SetEnvironmentVariable("FAULTLINE_SCHEDULE", "s99:p1@5=1");
+            Environment.SetEnvironmentVariable("FAULTLINE_FAULT_CASE", "stale:case");
+            Environment.SetEnvironmentVariable("FAULTLINE_TRACE", "1");
+
+            var fuzzEnv = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["FAULTLINE_SEED"] = "42",
+            };
+            var fuzzPsi = FuzzCommand.CreateDotnetTestStartInfo(["test", "App.Tests.csproj"], fuzzEnv, redirectStandardOutput: true);
+            Assert.Equal("42", fuzzPsi.Environment["FAULTLINE_SEED"]);
+            Assert.False(fuzzPsi.Environment.ContainsKey("FAULTLINE_SCHEDULE"));
+            Assert.False(fuzzPsi.Environment.ContainsKey("FAULTLINE_FAULT_CASE"));
+            Assert.False(fuzzPsi.Environment.ContainsKey("FAULTLINE_TRACE"));
+
+            var replayEnv = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["FAULTLINE_SEED"] = "42",
+                ["FAULTLINE_SCHEDULE"] = "s42:p1@3=0",
+                ["FAULTLINE_FAULT_CASE"] = "isolate:n2",
+                ["FAULTLINE_TRACE"] = "1",
+            };
+            var replayPsi = FuzzCommand.CreateDotnetTestStartInfo(["test", "App.Tests.csproj"], replayEnv, redirectStandardOutput: false);
+            Assert.Equal("42", replayPsi.Environment["FAULTLINE_SEED"]);
+            Assert.Equal("s42:p1@3=0", replayPsi.Environment["FAULTLINE_SCHEDULE"]);
+            Assert.Equal("isolate:n2", replayPsi.Environment["FAULTLINE_FAULT_CASE"]);
+            Assert.Equal("1", replayPsi.Environment["FAULTLINE_TRACE"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FAULTLINE_SEED", prevSeed);
+            Environment.SetEnvironmentVariable("FAULTLINE_SCHEDULE", prevSchedule);
+            Environment.SetEnvironmentVariable("FAULTLINE_FAULT_CASE", prevFaultCase);
+            Environment.SetEnvironmentVariable("FAULTLINE_TRACE", prevTrace);
+        }
+    }
 }

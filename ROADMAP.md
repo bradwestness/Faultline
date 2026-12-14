@@ -8,7 +8,7 @@ This is a living, prioritized roadmap organized into **Now / Next / Later** by i
 
 ## Next
 
-- **CLI Fault-Matrix Runner & Coverage-Guided Fuzzing** — Surface `ExploreFaultMatrix` filtering (`--fault-case` / `--schedule`) in `Faultline.Tool` and explore trace-coverage-guided schedule prioritization for long-horizon distributed-protocol campaigns.
+- **Coverage-Guided Schedule Prioritization** — Explore trace-coverage-guided schedule prioritization (using edge/event-transition feedback across `SimTrace` / `SimScheduler`) to focus long-horizon multi-host fault-matrix and PCT campaigns on unexplored protocol states.
 
 ## Later
 
