@@ -8,8 +8,8 @@
   <meta name="description" content="Deterministic simulation testing (DST) for .NET — virtual time, seeded task interleaving, AsmResolver IL rewriting, and exact seed-based bug replay." />
   <meta name="author" content="Brad Westness" />
   <link rel="canonical" href="https://faultline.westness.cc/" />
-  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#12171a" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#d6cebe" media="(prefers-color-scheme: light)" />
 
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Faultline" />
@@ -63,165 +63,468 @@
   </script>
 </head>
 <body>
+  <!-- Sticky Anodized Survey Scale Straightedge -->
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="./">
         <img src="assets/icon.png" alt="Faultline" width="28" height="28" />
         <span>Faultline</span>
+        <span class="brand-plate">STA-01</span>
       </a>
-      <nav class="nav">
+      <nav class="nav" aria-label="Primary navigation">
         <a href="api/">API Docs</a>
         <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a>
         <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a>
         <a href="https://www.nuget.org/packages/Faultline/">NuGet</a>
         <a href="https://github.com/bradwestness/Faultline">GitHub</a>
-        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle observatory lighting" title="Toggle daylight quadrangle / night observatory">
           <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
           <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         </button>
       </nav>
     </div>
+    <div class="scale-edge" aria-hidden="true"></div>
   </header>
 
-  <main>
-    <section class="hero">
-      <div class="container hero-inner">
-        <img class="hero-logo" src="assets/logo.png" alt="Faultline Logo" width="112" height="112" />
-        <h1>Deterministic simulation testing for .NET</h1>
-        <p class="epigraph">&ldquo;They tell me the fault line runs right through here.&rdquo;</p>
-        <p class="subtitle">
-          Inspired by Rust's <strong>MadSim</strong> and FoundationDB. Run unmodified C# <code>async</code>/<code>await</code>
-          distributed systems inside a single-threaded, seed-driven discrete-event simulator with virtual time,
-          seeded task interleaving, and <code>AsmResolver</code> IL rewriting.
-        </p>
+  <main class="survey-table">
+    <!-- Top-down Brunton Pocket Transit Compass resting on left map table margin (wide viewports) -->
+    <div class="desk-prop prop-compass" aria-hidden="true">
+      <svg viewBox="0 0 144 172" width="144" height="172" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="compassShadow" x="-20%" y="-15%" width="150%" height="145%">
+            <feDropShadow dx="5" dy="10" stdDeviation="6" flood-color="#000000" flood-opacity="0.45"/>
+          </filter>
+          <linearGradient id="brassCase" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f3d287"/>
+            <stop offset="45%" stop-color="#bd8c37"/>
+            <stop offset="100%" stop-color="#694914"/>
+          </linearGradient>
+          <linearGradient id="gunmetalHousing" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#3c4752"/>
+            <stop offset="50%" stop-color="#222a32"/>
+            <stop offset="100%" stop-color="#12171d"/>
+          </linearGradient>
+        </defs>
+        <g filter="url(#compassShadow)">
+          <!-- Sighting arm & hinge -->
+          <rect x="61" y="6" width="22" height="32" rx="4" fill="url(#brassCase)" stroke="#4f370f" stroke-width="1.2"/>
+          <rect x="68" y="12" width="8" height="18" rx="2" fill="#182026"/>
+          <!-- Octagonal pocket transit body -->
+          <rect x="16" y="32" width="112" height="112" rx="22" fill="url(#gunmetalHousing)" stroke="#627383" stroke-opacity="0.5" stroke-width="1.4"/>
+          <!-- Brass azimuth bezel ring -->
+          <circle cx="72" cy="88" r="46" fill="url(#brassCase)" stroke="#4f370f" stroke-width="1.2"/>
+          <circle cx="72" cy="88" r="39" fill="#131a21" stroke="#364655" stroke-width="1.2"/>
+          <!-- Degree graduation ticks -->
+          <g stroke="#d4c4a2" stroke-opacity="0.72" stroke-width="1.1">
+            <line x1="72" y1="51" x2="72" y2="57"/><line x1="72" y1="119" x2="72" y2="125"/>
+            <line x1="35" y1="88" x2="41" y2="88"/><line x1="103" y1="88" x2="109" y2="88"/>
+            <line x1="46" y1="62" x2="50" y2="66"/><line x1="98" y1="62" x2="94" y2="66"/>
+            <line x1="46" y1="114" x2="50" y2="110"/><line x1="98" y1="114" x2="94" y2="110"/>
+          </g>
+          <!-- Cardinal markings -->
+          <text x="72" y="66" text-anchor="middle" fill="#f97316" font-family="ui-monospace, monospace" font-size="8.5" font-weight="800">N</text>
+          <text x="72" y="116" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="7.5" font-weight="700">S</text>
+          <text x="97" y="91" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="7.5" font-weight="700">E</text>
+          <text x="47" y="91" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="7.5" font-weight="700">W</text>
+          <!-- Bullseye spirit bubble level -->
+          <circle cx="88" cy="103" r="6.5" fill="#1d4d3e" stroke="#7dd3fc" stroke-opacity="0.55" stroke-width="1"/>
+          <circle cx="86.5" cy="101.5" r="2.2" fill="#bbf7d0" fill-opacity="0.85"/>
+          <!-- Magnetic compass needle (tilted along fault azimuth) -->
+          <g transform="rotate(24 72 88)">
+            <polygon points="72,56 67,88 77,88" fill="#f97316"/>
+            <polygon points="72,120 67,88 77,88" fill="#e2e8f0"/>
+          </g>
+          <!-- Center brass jewel cap -->
+          <circle cx="72" cy="88" r="4.5" fill="url(#brassCase)" stroke="#241908" stroke-width="1"/>
+          <!-- Mineral glass reflection arc -->
+          <path d="M44 74 A32 32 0 0 1 92 60" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+      </svg>
+    </div>
 
-        <div class="install-box">
-          <code>dotnet add package Faultline</code>
-        </div>
+    <!-- Top-down USGS Cast-Brass Survey Benchmark Medallion resting on right margin -->
+    <div class="desk-prop prop-benchmark" aria-hidden="true">
+      <svg viewBox="0 0 132 132" width="132" height="132" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="benchShadow" x="-20%" y="-20%" width="150%" height="150%">
+            <feDropShadow dx="4" dy="9" stdDeviation="5" flood-color="#000000" flood-opacity="0.45"/>
+          </filter>
+          <radialGradient id="brassDisk" cx="38%" cy="32%" r="68%">
+            <stop offset="0%" stop-color="#f7dc96"/>
+            <stop offset="48%" stop-color="#c9973e"/>
+            <stop offset="85%" stop-color="#8c6320"/>
+            <stop offset="100%" stop-color="#5c3f11"/>
+          </radialGradient>
+        </defs>
+        <g filter="url(#benchShadow)">
+          <circle cx="66" cy="66" r="54" fill="url(#brassDisk)" stroke="#4c330d" stroke-width="1.5"/>
+          <circle cx="66" cy="66" r="47" fill="none" stroke="#4a310c" stroke-opacity="0.65" stroke-width="1.2"/>
+          <circle cx="66" cy="66" r="30" fill="none" stroke="#4a310c" stroke-opacity="0.5" stroke-width="1"/>
+          <!-- Triangulation survey triangle & datum cross -->
+          <polygon points="66,46 83,76 49,76" fill="none" stroke="#3c2608" stroke-width="1.8" stroke-linejoin="round"/>
+          <circle cx="66" cy="66" r="2.4" fill="#3c2608"/>
+          <line x1="66" y1="57" x2="66" y2="75" stroke="#3c2608" stroke-opacity="0.55" stroke-width="1"/>
+          <line x1="57" y1="66" x2="75" y2="66" stroke="#3c2608" stroke-opacity="0.55" stroke-width="1"/>
+          <!-- Stamped monument legend -->
+          <text x="66" y="31" text-anchor="middle" fill="#3c2608" font-family="ui-monospace, monospace" font-size="6.8" font-weight="800" letter-spacing="1.2">FAULTLINE</text>
+          <text x="66" y="106" text-anchor="middle" fill="#3c2608" font-family="ui-monospace, monospace" font-size="6.3" font-weight="800" letter-spacing="0.9">BENCHMARK</text>
+          <text x="66" y="88" text-anchor="middle" fill="#4c320d" font-family="ui-monospace, monospace" font-size="6" font-weight="700">SEED 42</text>
+        </g>
+      </svg>
+    </div>
 
-        <div class="cta-row">
-          <a class="btn btn-primary" href="api/"><span>Browse API Reference</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-          <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline/wiki/Getting-Started">Get Started</a>
-          <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline">View on GitHub</a>
+    <!-- Top-down Geologist's Field Pencil resting on lower right margin -->
+    <div class="desk-prop prop-pencil" aria-hidden="true">
+      <svg viewBox="0 0 38 300" width="38" height="300" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="pencilShadow" x="-30%" y="-10%" width="180%" height="125%">
+            <feDropShadow dx="5" dy="8" stdDeviation="4" flood-color="#000000" flood-opacity="0.42"/>
+          </filter>
+          <linearGradient id="cedarBarrel" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#c24912"/>
+            <stop offset="38%" stop-color="#f97316"/>
+            <stop offset="72%" stop-color="#b4410d"/>
+            <stop offset="100%" stop-color="#7c2805"/>
+          </linearGradient>
+          <linearGradient id="ferruleBrass" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#d4ad5c"/>
+            <stop offset="48%" stop-color="#f8e1a2"/>
+            <stop offset="100%" stop-color="#8b6826"/>
+          </linearGradient>
+          <linearGradient id="pencilCone" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#dfc096"/>
+            <stop offset="50%" stop-color="#f3dab4"/>
+            <stop offset="100%" stop-color="#b58d5e"/>
+          </linearGradient>
+        </defs>
+        <g filter="url(#pencilShadow)">
+          <rect x="11" y="8" width="16" height="20" rx="4" fill="#d9756c"/>
+          <rect x="10" y="25" width="18" height="20" rx="1.5" fill="url(#ferruleBrass)"/>
+          <line x1="10" y1="31" x2="28" y2="31" stroke="#6f501a" stroke-width="1"/>
+          <line x1="10" y1="39" x2="28" y2="39" stroke="#6f501a" stroke-width="1"/>
+          <rect x="10" y="45" width="18" height="202" fill="url(#cedarBarrel)"/>
+          <line x1="15.5" y1="45" x2="15.5" y2="247" stroke="#fed7aa" stroke-opacity="0.35" stroke-width="1"/>
+          <line x1="22.5" y1="45" x2="22.5" y2="247" stroke="#431407" stroke-opacity="0.45" stroke-width="1"/>
+          <polygon points="10,247 28,247 19,290" fill="url(#pencilCone)"/>
+          <polygon points="16.5,277 21.5,277 19,290" fill="#1e242b"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- SHEET 1: USGS Topographic Quadrangle Hero + Live Seismograph Drum -->
+    <section class="table-section">
+      <div class="container">
+        <div class="quad-sheet">
+          <span class="brass-pin pin-tl" aria-hidden="true"></span>
+          <span class="brass-pin pin-tr" aria-hidden="true"></span>
+          <span class="brass-pin pin-bl" aria-hidden="true"></span>
+          <span class="brass-pin pin-br" aria-hidden="true"></span>
+
+          <div class="quad-collar" aria-hidden="true">
+            <span>37&deg;46&prime;12&Prime; N &middot; 122&deg;25&prime;09&Prime; W</span>
+            <span class="collar-center">FAULTLINE QUADRANGLE &middot; 7.5-MINUTE SERIES</span>
+            <span>DATUM: XOSHIRO256**</span>
+          </div>
+
+          <div class="neatline">
+            <div class="neatline-inner">
+              <div class="hero-inner">
+                <div class="logo-bezel">
+                  <img class="hero-logo" src="assets/logo.png" alt="Faultline Logo" width="112" height="112" />
+                </div>
+                <p class="hero-kicker">Virtual Time &middot; Seeded Interleaving &middot; AsmResolver IL Rewriting</p>
+                <h1>Deterministic simulation testing for&nbsp;.NET</h1>
+                <p class="epigraph">&ldquo;They tell me the fault line runs right through here.&rdquo;</p>
+                <p class="subtitle">
+                  Inspired by Rust's <strong>MadSim</strong> and FoundationDB. Run unmodified C# <code>async</code>/<code>await</code>
+                  distributed systems inside a single-threaded, seed-driven discrete-event simulator with virtual time,
+                  seeded task interleaving, and <code>AsmResolver</code> IL rewriting.
+                </p>
+
+                <div class="install-box">
+                  <span class="install-prompt" aria-hidden="true">$</span>
+                  <code id="install-cmd">dotnet add package Faultline</code>
+                  <button class="copy-btn" type="button" data-copy-target="install-cmd" aria-label="Copy NuGet install command" title="Copy install command">
+                    <svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    <svg class="icon-check" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                </div>
+
+                <div class="cta-row">
+                  <a class="btn btn-primary" href="api/"><span>Browse API Reference</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+                  <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline/wiki/Getting-Started">Get Started</a>
+                  <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline">View on GitHub</a>
+                </div>
+              </div>
+
+              <!-- Interactive Skeuomorphic Seismograph Pen Recorder -->
+              <div class="seismo-unit" aria-label="Interactive deterministic seismograph preview">
+                <div class="seismo-header">
+                  <div class="seismo-title-group">
+                    <span class="status-led" aria-hidden="true"></span>
+                    <span>Seismograph Drum // Deterministic Fault Trace</span>
+                  </div>
+                  <div class="seismo-controls">
+                    <button class="seed-btn active" type="button" data-seed="42">Seed 42</button>
+                    <button class="seed-btn" type="button" data-seed="481516">Seed 481516</button>
+                    <button class="seed-btn" type="button" data-seed="1337">Seed 1337</button>
+                    <button id="seismo-replay" class="replay-btn" type="button">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                      <span>Replay</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="seismo-drum">
+                  <svg id="seismo-svg" class="seismo-svg" viewBox="0 0 760 112" preserveAspectRatio="none" role="img" aria-label="Deterministic seismic waveform trace showing clock skew, network partition, and recovery events">
+                    <!-- Event fault lines -->
+                    <line class="seismo-marker-line" x1="122" y1="0" x2="122" y2="112"/>
+                    <text class="seismo-marker-label" x="127" y="14">CLOCK +4s</text>
+
+                    <line class="seismo-marker-line" x1="342" y1="0" x2="342" y2="112"/>
+                    <text class="seismo-marker-label" x="347" y="14">PARTITION(caller&rarr;api)</text>
+
+                    <line class="seismo-marker-line" x1="578" y1="0" x2="578" y2="112"/>
+                    <text class="seismo-marker-label" x="583" y="14">HEAL ALL</text>
+
+                    <!-- Secondary background reference trace (baseline) -->
+                    <path id="seismo-bg-path" class="seismo-trace-bg" d="M0 58 L760 58"/>
+                    <!-- Primary glowing orange stylus waveform -->
+                    <path id="seismo-path" class="seismo-trace" d="M0 58 L760 58"/>
+                    <!-- Stylus sweep guide -->
+                    <line id="seismo-stylus" class="seismo-stylus-line" x1="760" y1="0" x2="760" y2="112"/>
+                    <circle id="seismo-tip" cx="760" cy="58" r="3.5" fill="#fed7aa" stroke="#f97316" stroke-width="1.6"/>
+                  </svg>
+                </div>
+
+                <div class="seismo-telemetry">
+                  <span>SEED: <strong id="tel-seed" class="tel-accent">42 (0x0000002A)</strong></span>
+                  <span>VIRTUAL ELAPSED: <strong id="tel-vtime" class="tel-cyan">+00:15:00.000</strong></span>
+                  <span>WALL TIME: <strong id="tel-wall">0.19 ms</strong></span>
+                  <span>HASH: <strong id="tel-hash">0x9A4F1C2E</strong></span>
+                </div>
+              </div>
+
+              <!-- Classic USGS Title Block & Graphic Bar Scale -->
+              <div class="title-block" aria-label="Project specifications">
+                <div class="tb-cell">
+                  <span class="tb-label">Runtime Targets</span>
+                  <span class="tb-value">.NET 10 &amp; .NET 11</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">Deterministic PRNG</span>
+                  <span class="tb-value">Xoshiro256**</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">IL Instrumentation</span>
+                  <span class="tb-value">AsmResolver Post-Build</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">Core Dependencies</span>
+                  <span class="tb-value">Zero Third-Party</span>
+                </div>
+              </div>
+
+              <div class="bar-scale" aria-hidden="true">
+                <span>SCALE 1:1 BIT-EXACT</span>
+                <span class="scale-graphic"><span></span><span></span><span></span><span></span><span></span><span></span></span>
+                <span>0 &mdash; 5 MIN &mdash; 15 MIN (VIRTUAL &mu;s)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="quad-collar quad-collar-bottom" aria-hidden="true">
+            <span>PROJECTION: SINGLE-THREADED DISCRETE EVENT</span>
+            <span>CONTOUR INTERVAL: 1 SCHEDULER TICK</span>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="contributed-to" class="section section-alt oss-section">
+    <!-- SHEET 2: Clipped Field Survey Dossier — Contributed To -->
+    <section id="contributed-to" class="table-section">
       <div class="container">
-        <div class="oss-header">
-          <h2>Contributed To</h2>
-          <p class="oss-lead">
-            Real concurrency and lifecycle bugs uncovered by Faultline deterministic simulation testing and merged upstream into .NET open-source projects.
+        <div class="dossier-sheet">
+          <div class="dossier-tab" aria-hidden="true">Field Log // Upstream</div>
+          <div class="rubber-stamp" aria-hidden="true">Verified &middot; Merged</div>
+
+          <div class="oss-header">
+            <span class="sheet-code">SURVEY RECORD S-01 // OPEN-SOURCE BUGS UNCOVERED</span>
+            <h2>Contributed To</h2>
+            <p class="oss-lead">
+              Real concurrency and lifecycle bugs uncovered by Faultline deterministic simulation testing and merged upstream into .NET open-source projects.
+            </p>
+          </div>
+          <div class="oss-wall">
+            <div class="oss-tile">
+              <a class="oss-logo-link" href="https://github.com/confluentinc/confluent-kafka-dotnet" aria-label="Confluent Kafka .NET on GitHub">
+                <img class="oss-logo oss-logo-invert-dark" src="assets/oss/confluent.png" alt="Confluent Kafka .NET logo" width="36" height="36" />
+              </a>
+              <div class="oss-meta">
+                <a class="oss-name" href="https://github.com/confluentinc/confluent-kafka-dotnet">Confluent Kafka .NET</a>
+                <div class="oss-prs">
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2693" title="Merged PR #2693"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2693</span></a>
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2695" title="Merged PR #2695"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2695</span></a>
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2699" title="Merged PR #2699"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2699</span></a>
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2701" title="Merged PR #2701"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2701</span></a>
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2703" title="Merged PR #2703"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2703</span></a>
+                  <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2705" title="Merged PR #2705"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2705</span></a>
+                </div>
+              </div>
+            </div>
+
+            <div class="oss-tile">
+              <a class="oss-logo-link" href="https://github.com/seredis/StackExchange.Redis" aria-label="StackExchange.Redis on GitHub">
+                <img class="oss-logo" src="assets/oss/seredis.svg" alt="StackExchange.Redis logo" width="36" height="36" />
+              </a>
+              <div class="oss-meta">
+                <a class="oss-name" href="https://github.com/seredis/StackExchange.Redis">StackExchange.Redis</a>
+                <div class="oss-prs">
+                  <a class="oss-pr" href="https://github.com/seredis/StackExchange.Redis/pull/3452" title="Merged PR #3452"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#3452</span></a>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="oss-footnote">
+            Plus 23 additional DST-discovered fixes currently open across Microsoft.Data.SqlClient, Azure Service Bus, Azure Cosmos DB, Npgsql, and Microsoft.Azure.StackExchangeRedis &middot;
+            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/OSS-Determinism-Sweep"><span>Read the OSS Determinism Sweep</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
           </p>
         </div>
-        <div class="oss-wall">
-          <div class="oss-tile">
-            <a class="oss-logo-link" href="https://github.com/confluentinc/confluent-kafka-dotnet" aria-label="Confluent Kafka .NET on GitHub">
-              <img class="oss-logo oss-logo-invert-dark" src="assets/oss/confluent.png" alt="Confluent Kafka .NET logo" width="36" height="36" />
-            </a>
-            <div class="oss-meta">
-              <a class="oss-name" href="https://github.com/confluentinc/confluent-kafka-dotnet">Confluent Kafka .NET</a>
-              <div class="oss-prs">
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2693" title="Merged PR #2693"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2693</span></a>
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2695" title="Merged PR #2695"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2695</span></a>
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2699" title="Merged PR #2699"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2699</span></a>
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2701" title="Merged PR #2701"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2701</span></a>
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2703" title="Merged PR #2703"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2703</span></a>
-                <a class="oss-pr" href="https://github.com/confluentinc/confluent-kafka-dotnet/pull/2705" title="Merged PR #2705"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#2705</span></a>
-              </div>
-            </div>
-          </div>
-
-          <div class="oss-tile">
-            <a class="oss-logo-link" href="https://github.com/seredis/StackExchange.Redis" aria-label="StackExchange.Redis on GitHub">
-              <img class="oss-logo" src="assets/oss/seredis.svg" alt="StackExchange.Redis logo" width="36" height="36" />
-            </a>
-            <div class="oss-meta">
-              <a class="oss-name" href="https://github.com/seredis/StackExchange.Redis">StackExchange.Redis</a>
-              <div class="oss-prs">
-                <a class="oss-pr" href="https://github.com/seredis/StackExchange.Redis/pull/3452" title="Merged PR #3452"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg><span>#3452</span></a>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p class="oss-footnote">
-          Plus 23 additional DST-discovered fixes currently open across Microsoft.Data.SqlClient, Azure Service Bus, Azure Cosmos DB, Npgsql, and Microsoft.Azure.StackExchangeRedis &middot;
-          <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/OSS-Determinism-Sweep"><span>Read the OSS Determinism Sweep</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-        </p>
       </div>
     </section>
 
-    <section class="section">
+    <!-- SHEET 3: Topographic Strata Plate — Core Pillars -->
+    <section class="table-section">
       <div class="container">
-        <h2>Core Pillars</h2>
-        <div class="grid">
-          <article class="card">
-            <h3>Zero Production Footprint</h3>
-            <p>
-              Production assemblies never reference Faultline. <code>Faultline.Rewriter</code> instruments test
-              outputs at build time and transparently passes through outside a simulation.
-            </p>
-          </article>
+        <div class="quad-sheet strata-sheet">
+          <span class="reg-mark reg-tl" aria-hidden="true"></span>
+          <span class="reg-mark reg-tr" aria-hidden="true"></span>
+          <span class="reg-mark reg-bl" aria-hidden="true"></span>
+          <span class="reg-mark reg-br" aria-hidden="true"></span>
 
-          <article class="card">
-            <h3>Instant Virtual Time</h3>
-            <p>
-              <code>DateTime.UtcNow</code>, <code>Stopwatch</code>, <code>TimeProvider</code>, and
-              <code>Task.Delay</code> fast-forward instantaneously—run 30-minute timeout scenarios in microseconds.
+          <div class="sheet-header">
+            <span class="sheet-code">SHEET G-01 // STRATIGRAPHY &amp; INSTRUMENTATION</span>
+            <h2>Core Pillars</h2>
+            <p class="section-lead">
+              Six deterministic layers engineered to instrument unmodified .NET systems, compress virtual time, and isolate rare distributed-system failures on demand.
             </p>
-          </article>
+          </div>
 
-          <article class="card">
-            <h3>Bit-for-Bit Seed Replay</h3>
-            <p>
-              Powered by a cross-platform <code>Xoshiro256**</code> PRNG and deterministic <code>TaskScheduler</code>.
-              Every failure prints a <code>ulong</code> seed that reproduces the exact interleaving.
-            </p>
-          </article>
+          <div class="grid">
+            <article class="card stratum-1">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 01 // Zero Runtime</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <h3>Zero Production Footprint</h3>
+              <p>
+                Production assemblies never reference Faultline. <code>Faultline.Rewriter</code> instruments test
+                outputs at build time and transparently passes through outside a simulation.
+              </p>
+            </article>
 
-          <article class="card">
-            <h3>Multi-Host Clusters, HTTP/2 &amp; Storage</h3>
-            <p>
-              Spin up virtual clusters in one process with per-host clock drift, <code>SimNetwork</code>
-              (TCP, UDP multicast, HTTP/1.1 &amp; bidirectional HTTP/2 / gRPC streaming), composable
-              <code>SimChaosProfiles</code>, and <code>SimFileSystem</code> fsync/disk-full/torn-write crash recovery.
-            </p>
-          </article>
+            <article class="card stratum-2">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 02 // Virtual Clock</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <h3>Instant Virtual Time</h3>
+              <p>
+                <code>DateTime.UtcNow</code>, <code>Stopwatch</code>, <code>TimeProvider</code>, and
+                <code>Task.Delay</code> fast-forward instantaneously—run 30-minute timeout scenarios in microseconds.
+              </p>
+            </article>
 
-          <article class="card">
-            <h3>PCT, DPOR Reduction &amp; Sweeps</h3>
-            <p>
-              Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
-              (<code>SweepCancellation</code> / <code>SweepException</code>), and deep multi-actor races via
-              DPOR-pruned bounded-preemption search, Probabilistic Concurrency Testing (<code>Pct</code>,
-              <code>s42:pct3@120</code>), <code>Hybrid</code> search, and systematic multi-host
-              <code>ExploreFaultMatrix</code> campaigns with schedule-pinned <code>ShrinkFaultSchedule</code> minimization.
-            </p>
-          </article>
+            <article class="card stratum-3">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 03 // Seed Datum</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+              </div>
+              <h3>Bit-for-Bit Seed Replay</h3>
+              <p>
+                Powered by a cross-platform <code>Xoshiro256**</code> PRNG and deterministic <code>TaskScheduler</code>.
+                Every failure prints a <code>ulong</code> seed that reproduces the exact interleaving.
+              </p>
+            </article>
 
-          <article class="card">
-            <h3>Built for .NET 10, .NET 11 &amp; Native AOT</h3>
-            <p>
-              Multi-targets <code>net10.0</code> and <code>net11.0</code> (with <strong>Runtime Async</strong>
-              enabled on .NET 11), ships <code>IsAotCompatible</code>/<code>IsTrimmable</code> runtime packages,
-              <code>FL0001</code>&ndash;<code>FL0012</code> Roslyn analyzers + <code>FLW001</code>&ndash;<code>FLW003</code>
-              MSBuild guards, and zero third-party runtime dependencies in <code>Faultline</code>.
-            </p>
-          </article>
+            <article class="card stratum-4">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 04 // Cluster Terrain</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+              </div>
+              <h3>Multi-Host Clusters, HTTP/2 &amp; Storage</h3>
+              <p>
+                Spin up virtual clusters in one process with per-host clock drift, <code>SimNetwork</code>
+                (TCP, UDP multicast, HTTP/1.1 &amp; bidirectional HTTP/2 / gRPC streaming), composable
+                <code>SimChaosProfiles</code>, and <code>SimFileSystem</code> fsync/disk-full/torn-write crash recovery.
+              </p>
+            </article>
+
+            <article class="card stratum-5">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 05 // Fault Matrix</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              </div>
+              <h3>PCT, DPOR Reduction &amp; Sweeps</h3>
+              <p>
+                Catch deadlocks, lost wakeups (<code>AssertProgressAsync</code> / quiescence), cleanup leaks
+                (<code>SweepCancellation</code> / <code>SweepException</code>), and deep multi-actor races via
+                DPOR-pruned bounded-preemption search, Probabilistic Concurrency Testing (<code>Pct</code>,
+                <code>s42:pct3@120</code>), <code>Hybrid</code> search, and systematic multi-host
+                <code>ExploreFaultMatrix</code> campaigns with schedule-pinned <code>ShrinkFaultSchedule</code> minimization.
+              </p>
+            </article>
+
+            <article class="card stratum-6">
+              <div class="card-meta">
+                <span class="stratum-tag">Stratum 06 // Modern .NET</span>
+                <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+              </div>
+              <h3>Built for .NET 10, .NET 11 &amp; Native AOT</h3>
+              <p>
+                Multi-targets <code>net10.0</code> and <code>net11.0</code> (with <strong>Runtime Async</strong>
+                enabled on .NET 11), ships <code>IsAotCompatible</code>/<code>IsTrimmable</code> runtime packages,
+                <code>FL0001</code>&ndash;<code>FL0012</code> Roslyn analyzers + <code>FLW001</code>&ndash;<code>FLW003</code>
+                MSBuild guards, and zero third-party runtime dependencies in <code>Faultline</code>.
+              </p>
+            </article>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt">
+    <!-- SHEET 4: Ruggedized Field Console — CLI & GitHub Action -->
+    <section class="table-section">
       <div class="container">
-        <h2>Try the CLI or GitHub Action in 10 Seconds</h2>
-        <p class="section-lead">
-          Audit any C# codebase for determinism escapes (with SARIF 2.1.0, baselines &amp; GitHub Code Scanning via
-          <code>uses: bradwestness/Faultline@v2</code>), fuzz across hundreds of seeds, or replay an exact failing
-          seed with trace output enabled.
-        </p>
-        <pre class="code-block"><code><span class="tok-cm"># Install the global CLI tool</span>
+        <div class="console-chassis">
+          <span class="screw screw-tl" aria-hidden="true"></span>
+          <span class="screw screw-tr" aria-hidden="true"></span>
+          <span class="screw screw-bl" aria-hidden="true"></span>
+          <span class="screw screw-br" aria-hidden="true"></span>
+
+          <div class="console-top">
+            <span class="console-badge">
+              <span class="status-led" aria-hidden="true"></span>
+              <span>Model FL-210 // Field CLI &amp; SARIF Audit Console</span>
+            </span>
+          </div>
+
+          <h2>Try the CLI or GitHub Action in 10 Seconds</h2>
+          <p class="section-lead">
+            Audit any C# codebase for determinism escapes (with SARIF 2.1.0, baselines &amp; GitHub Code Scanning via
+            <code>uses: bradwestness/Faultline@v2</code>), fuzz across hundreds of seeds, or replay an exact failing
+            seed with trace output enabled.
+          </p>
+
+          <div class="terminal-screen">
+            <div class="terminal-bar">
+              <span>dotnet-fl // telemetry shell</span>
+              <button class="copy-btn" type="button" data-copy-target="cli-snippet" aria-label="Copy CLI commands" title="Copy CLI commands">
+                <svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <svg class="icon-check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </button>
+            </div>
+            <pre class="code-block"><code id="cli-snippet"><span class="tok-cm"># Install the global CLI tool</span>
 dotnet tool install -g Faultline.Tool
 
 <span class="tok-cm"># Scan any repo for non-deterministic escapes &amp; AOT/runtime-async hazards (FL0001–FL0011)</span>
@@ -236,17 +539,28 @@ dotnet fl fuzz ./tests/MyApp.Tests/MyApp.Tests.csproj --seeds 200 --start auto
 <span class="tok-cm"># Replay a specific failing seed, schedule, or fault-matrix case with full trace logging</span>
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --seed 481516 --filter RaftElectionTests
 dotnet fl replay ./tests/MyApp.Tests/MyApp.Tests.csproj --schedule s42:pct3@120 --fault-case isolate:n2 --filter PoolRaceTests</code></pre>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="section">
+    <!-- SHEET 5: Waterproof Field Survey Notebook — SimWorld Code + Coyote Advisory -->
+    <section class="table-section">
       <div class="container">
-        <h2>Waitin&rsquo; for the Whole Thing to Shake</h2>
-        <p class="section-lead">
-          You don&rsquo;t know when a partition, clock skew, or crash will hit in production&mdash;you just know it&rsquo;s gonna be.
-          Trigger it on demand with a single seed, and replay it bit-for-bit.
-        </p>
-        <pre class="code-block"><code><span class="tok-kw">using</span> Faultline;
+        <div class="notebook-sheet">
+          <div class="notebook-header">
+            <div class="notebook-top">
+              <span class="sheet-code">SHEET G-02 // FIELD SURVEY NOTEBOOK</span>
+              <span class="page-stamp">LOG P. 42 &middot; SEED 0x2A</span>
+            </div>
+            <h2>Waitin&rsquo; for the Whole Thing to Shake</h2>
+            <p class="section-lead">
+              You don&rsquo;t know when a partition, clock skew, or crash will hit in production&mdash;you just know it&rsquo;s gonna be.
+              Trigger it on demand with a single seed, and replay it bit-for-bit.
+            </p>
+          </div>
+
+          <pre class="code-block"><code><span class="tok-kw">using</span> Faultline;
 
 <span class="tok-kw">var</span> world = <span class="tok-kw">new</span> <span class="tok-ty">SimWorld</span>(<span class="tok-kw">new</span> <span class="tok-ty">SimWorldOptions</span> { Seed = <span class="tok-num">42</span> });
 
@@ -271,26 +585,41 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
     <span class="tok-kw">await</span> sim.<span class="tok-fn">DelayAsync</span>(<span class="tok-ty">TimeSpan</span>.<span class="tok-fn">FromMinutes</span>(<span class="tok-num">15</span>));
 });</code></pre>
 
-        <aside id="vs-coyote" class="callout-note">
-          <p>
-            <strong>Why not use Microsoft Coyote?</strong> Both tools use IL rewriting to reproduce non-deterministic
-            .NET bugs, but target different capabilities and classes of problems&mdash;Coyote excels at controlled
-            in-process concurrency and actor testing (CCT), while Faultline focuses on distributed environment
-            simulation (DST) with virtual clocks, networks, and storage crash recovery.
-          </p>
-          <p class="callout-links">
-            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Comparing Faultline &amp; Coyote</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-            &middot;
-            <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>Schedule Exploration &amp; PCT Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-          </p>
-        </aside>
+          <aside id="vs-coyote" class="callout-note">
+            <p>
+              <strong>Why not use Microsoft Coyote?</strong> Both tools use IL rewriting to reproduce non-deterministic
+              .NET bugs, but target different capabilities and classes of problems&mdash;Coyote excels at controlled
+              in-process concurrency and actor testing (CCT), while Faultline focuses on distributed environment
+              simulation (DST) with virtual clocks, networks, and storage crash recovery.
+            </p>
+            <p class="callout-links">
+              <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Comparing Faultline &amp; Coyote</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+              &middot;
+              <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>Schedule Exploration &amp; PCT Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            </p>
+          </aside>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span>MIT Licensed &middot; Built for .NET 10 &amp; .NET 11 &middot; by <a href="https://brad.westness.cc">Brad Westness</a></span>
+      <div class="colophon-left">
+        <!-- Classic USGS Magnetic Declination Diagram -->
+        <svg class="declination-svg" viewBox="0 0 46 46" width="42" height="42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <line x1="22" y1="40" x2="22" y2="9" stroke="currentColor" stroke-width="1.3"/>
+          <polygon points="22,4 24.5,11 19.5,11" fill="currentColor"/>
+          <line x1="22" y1="40" x2="33" y2="12" stroke="#f97316" stroke-width="1.3"/>
+          <path d="M22 25 A15 15 0 0 1 27.5 26" fill="none" stroke="currentColor" stroke-opacity="0.6" stroke-width="1"/>
+          <text x="12" y="14" fill="currentColor" font-family="ui-monospace, monospace" font-size="6.5" font-weight="700">TN</text>
+          <text x="34" y="13" fill="#f97316" font-family="ui-monospace, monospace" font-size="6.5" font-weight="700">VT</text>
+        </svg>
+        <div class="colophon-meta">
+          <span class="colophon-datum">0.00&deg; DRIFT &middot; SEED-LOCKED VIRTUAL NORTH</span>
+          <span>MIT Licensed &middot; Built for .NET 10 &amp; .NET 11 &middot; by <a href="https://brad.westness.cc">Brad Westness</a></span>
+        </div>
+      </div>
       <span>
         <a href="api/">API Docs</a> &middot;
         <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a> &middot;
@@ -334,6 +663,175 @@ world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt
             save(null);
           }
         });
+      }
+
+      /* Copy buttons */
+      var copyButtons = document.querySelectorAll("[data-copy-target]");
+      for (var i = 0; i < copyButtons.length; i++) {
+        (function (button) {
+          button.addEventListener("click", function () {
+            var targetId = button.getAttribute("data-copy-target");
+            var el = document.getElementById(targetId);
+            if (!el) return;
+            var text = (el.textContent || "").trim();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(function () {
+                button.classList.add("copied");
+                setTimeout(function () { button.classList.remove("copied"); }, 1600);
+              }).catch(function () {});
+            }
+          });
+        })(copyButtons[i]);
+      }
+
+      /* Deterministic Seismograph Waveform Generator (bit-exact per seed) */
+      var seismoPath = document.getElementById("seismo-path");
+      var seismoBgPath = document.getElementById("seismo-bg-path");
+      var seismoStylus = document.getElementById("seismo-stylus");
+      var seismoTip = document.getElementById("seismo-tip");
+      var telSeed = document.getElementById("tel-seed");
+      var telWall = document.getElementById("tel-wall");
+      var telHash = document.getElementById("tel-hash");
+      var seedButtons = document.querySelectorAll(".seed-btn");
+      var replayBtn = document.getElementById("seismo-replay");
+
+      if (seismoPath && seismoBgPath) {
+        var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var currentSeed = 42;
+        var animFrame = null;
+
+        var SEEDS_META = {
+          42: { hex: "0x0000002A", wall: "0.19 ms", hash: "0x9A4F1C2E" },
+          481516: { hex: "0x000758EC", wall: "0.24 ms", hash: "0x3E7B82D1" },
+          1337: { hex: "0x00000539", wall: "0.16 ms", hash: "0xC41D0F8A" }
+        };
+
+        function mulberry32(seed) {
+          var a = seed >>> 0;
+          return function () {
+            a = (a + 0x6D2B79F5) >>> 0;
+            var t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        function generatePoints(seed, ampScale) {
+          var rng = mulberry32(seed);
+          var pts = [];
+          var steps = 152;
+          var width = 760;
+          var midY = 60;
+          for (var s = 0; s <= steps; s++) {
+            var x = (s / steps) * width;
+            var noise = (rng() - 0.5) * 4.2;
+            /* Clock skew ripple near x = 122 */
+            var dClock = Math.abs(x - 134);
+            var clockWave = dClock < 48 ? Math.sin((x - 122) * 0.42) * Math.exp(-dClock / 22) * 14 : 0;
+            /* Major fault partition P/S seismic burst near x = 342..510 */
+            var dPart = x - 342;
+            var partWave = 0;
+            if (dPart > -6 && dPart < 210) {
+              var env = dPart < 0 ? 0.3 : Math.exp(-dPart / 64);
+              var carrier = Math.sin(dPart * (0.48 + (seed % 7) * 0.03)) + 0.55 * Math.cos(dPart * 0.87 + seed);
+              partWave = carrier * env * (26 + (rng() - 0.5) * 14);
+            }
+            /* Heal settling tremor near x = 578 */
+            var dHeal = Math.abs(x - 592);
+            var healWave = dHeal < 54 ? Math.sin((x - 578) * 0.36) * Math.exp(-dHeal / 26) * 13 : 0;
+
+            var y = midY + (noise + clockWave + partWave + healWave) * ampScale;
+            y = Math.max(22, Math.min(102, y));
+            pts.push([x, y]);
+          }
+          return pts;
+        }
+
+        function toPath(pts, count) {
+          var n = Math.max(2, Math.min(pts.length, count));
+          var parts = ["M" + pts[0][0].toFixed(1) + " " + pts[0][1].toFixed(1)];
+          for (var j = 1; j < n; j++) {
+            parts.push("L" + pts[j][0].toFixed(1) + " " + pts[j][1].toFixed(1));
+          }
+          return parts.join(" ");
+        }
+
+        function renderSeed(seed, animate) {
+          currentSeed = seed;
+          if (animFrame) {
+            cancelAnimationFrame(animFrame);
+            animFrame = null;
+          }
+
+          var meta = SEEDS_META[seed] || { hex: "0x" + seed.toString(16).toUpperCase(), wall: "0.21 ms", hash: "0x7F12A04C" };
+          if (telSeed) telSeed.textContent = seed + " (" + meta.hex + ")";
+          if (telWall) telWall.textContent = meta.wall;
+          if (telHash) telHash.textContent = meta.hash;
+
+          for (var b = 0; b < seedButtons.length; b++) {
+            var isMatch = Number(seedButtons[b].getAttribute("data-seed")) === seed;
+            seedButtons[b].classList.toggle("active", isMatch);
+          }
+
+          var bgPts = generatePoints(seed ^ 0x9E3779B9, 0.42);
+          var fgPts = generatePoints(seed, 1.0);
+          seismoBgPath.setAttribute("d", toPath(bgPts, bgPts.length));
+
+          if (!animate || reducedMotion) {
+            seismoPath.setAttribute("d", toPath(fgPts, fgPts.length));
+            var last = fgPts[fgPts.length - 1];
+            if (seismoStylus) {
+              seismoStylus.setAttribute("x1", last[0].toFixed(1));
+              seismoStylus.setAttribute("x2", last[0].toFixed(1));
+            }
+            if (seismoTip) {
+              seismoTip.setAttribute("cx", last[0].toFixed(1));
+              seismoTip.setAttribute("cy", last[1].toFixed(1));
+            }
+            return;
+          }
+
+          var startTime = null;
+          var duration = 950;
+          function frame(ts) {
+            if (!startTime) startTime = ts;
+            var progress = Math.min(1, (ts - startTime) / duration);
+            var count = Math.max(2, Math.round(progress * fgPts.length));
+            seismoPath.setAttribute("d", toPath(fgPts, count));
+            var tip = fgPts[count - 1];
+            if (seismoStylus) {
+              seismoStylus.setAttribute("x1", tip[0].toFixed(1));
+              seismoStylus.setAttribute("x2", tip[0].toFixed(1));
+            }
+            if (seismoTip) {
+              seismoTip.setAttribute("cx", tip[0].toFixed(1));
+              seismoTip.setAttribute("cy", tip[1].toFixed(1));
+            }
+            if (progress < 1) {
+              animFrame = requestAnimationFrame(frame);
+            } else {
+              animFrame = null;
+            }
+          }
+          animFrame = requestAnimationFrame(frame);
+        }
+
+        for (var k = 0; k < seedButtons.length; k++) {
+          (function (button) {
+            button.addEventListener("click", function () {
+              var s = Number(button.getAttribute("data-seed"));
+              renderSeed(s, true);
+            });
+          })(seedButtons[k]);
+        }
+
+        if (replayBtn) {
+          replayBtn.addEventListener("click", function () {
+            renderSeed(currentSeed, true);
+          });
+        }
+
+        renderSeed(42, false);
       }
     })();
   </script>
