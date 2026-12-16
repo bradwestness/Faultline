@@ -1,77 +1,324 @@
+/* Faultline — Top-Down Skeuomorphic Geological Survey & Seismograph Station Theme */
+
 :root,
 [data-theme="dark"] {
-  --bg: #0d1117;
-  --bg-alt: #161b22;
-  --surface: #161b22;
-  --border: #30363d;
-  --text: #e6edf3;
-  --muted: #8b949e;
+  /* Night Seismology Observatory: Basalt Map Table + Obsidian Topographic Quadrangle + Brass Hardware */
+  --table-top: #182024;
+  --table-mid: #10161a;
+  --table-edge: #080b0e;
+  --table-lamp: rgba(249, 140, 56, 0.11);
+  --table-lamp-cool: rgba(56, 189, 248, 0.065);
+  --table-grid: rgba(154, 180, 198, 0.045);
+  --table-text: #e8eef3;
+  --table-muted: #9aaab8;
+
+  /* Survey Straightedge / Anodized Scale Bar Topbar */
+  --bar-top: #263038;
+  --bar-mid: #1b232a;
+  --bar-bot: #13191f;
+  --bar-border: #3a4a57;
+  --bar-ink: #eef3f7;
+  --bar-muted: #9eb0bf;
+  --bar-tick: rgba(212, 162, 89, 0.42);
+  --bar-tick-major: rgba(249, 115, 22, 0.72);
+
+  /* Quadrangle Topographic Sheet */
+  --sheet-bg: #171f26;
+  --sheet-bg-hi: #1d2730;
+  --sheet-bg-lo: #12191f;
+  --sheet-border: #324351;
+  --sheet-neatline: #496072;
+  --sheet-neatline-alt: rgba(212, 162, 89, 0.34);
+  --sheet-fold-hi: rgba(255, 255, 255, 0.032);
+  --sheet-fold-lo: rgba(0, 0, 0, 0.24);
+  --sheet-contour-opacity: 0.22;
+  --sheet-text: #eaf0f5;
+  --sheet-muted: #9cb0c0;
+  --sheet-stamp: #8599a9;
+
+  /* Dossier & Field Notebook Surfaces */
+  --dossier-bg: #1a2126;
+  --dossier-hi: #212a31;
+  --dossier-border: #35434f;
+  --notebook-bg: #151d24;
+  --notebook-grid: rgba(56, 189, 248, 0.06);
+  --notebook-spine: #9c4a1a;
+  --notebook-margin: rgba(249, 115, 22, 0.28);
+
+  /* Specimen Cards */
+  --card-bg: rgba(13, 19, 24, 0.72);
+  --card-bg-hover: rgba(18, 26, 33, 0.9);
+  --card-border: #2c3c48;
+  --card-border-hi: rgba(255, 255, 255, 0.08);
+
+  /* Brand & Mineral Accents */
   --accent: #f97316;
+  --accent-hi: #fb923c;
+  --accent-lo: #9a3412;
   --accent-hover: #fb923c;
   --accent-secondary: #38bdf8;
-  --code-bg: #21262d;
-  --tok-kw: #ff7b72;
-  --tok-ty: #79c0ff;
-  --tok-fn: #d2a8ff;
-  --tok-str: #a5d6ff;
-  --tok-num: #79c0ff;
-  --tok-cm: #8b949e;
+  --brass-hi: #f2cf84;
+  --brass-mid: #c59543;
+  --brass-lo: #6c4c19;
+  --brass-ink: #1e1507;
+  --stamp-red: #f26c4f;
+  --pr-purple: #b58cff;
+
+  /* Seismograph & Instrument Chassis (always rugged dark metal) */
+  --chassis-top: #232c34;
+  --chassis-mid: #171e25;
+  --chassis-lo: #0f1419;
+  --chassis-border: #384653;
+  --drum-bg: #0b1014;
+  --drum-grid-minor: rgba(249, 115, 22, 0.085);
+  --drum-grid-major: rgba(249, 115, 22, 0.2);
+  --drum-ink: #e8eef4;
+  --drum-muted: #8fa3b4;
+
+  /* Inline Code & Syntax Tokens (Dark Field Notebook / Drum) */
+  --code-bg: rgba(56, 189, 248, 0.11);
+  --code-border: rgba(56, 189, 248, 0.24);
+  --tok-kw: #ff8c7a;
+  --tok-ty: #7dd3fc;
+  --tok-fn: #d8b4fe;
+  --tok-str: #a5f3fc;
+  --tok-num: #fbbf24;
+  --tok-cm: #7f95a8;
+
+  /* Depth & Hardware Shadows */
+  --shadow-sheet: 0 28px 60px rgba(0, 0, 0, 0.58), 0 6px 18px rgba(0, 0, 0, 0.4);
+  --shadow-card: 0 2px 4px rgba(0, 0, 0, 0.4), 0 10px 22px -8px rgba(0, 0, 0, 0.48);
+  --shadow-recess: inset 0 2px 7px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(255, 255, 255, 0.07);
+  --screw-outer: #0c1115;
+  --screw-face: #384550;
+  --screw-hi: #5c6e7e;
+  --screw-slot: #090d10;
+  --led-color: #f97316;
+  --led-glow: rgba(249, 115, 22, 0.78);
+  --contour-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E%3Cg fill='none' stroke='%23d4a259' stroke-width='1'%3E%3Cpath d='M-20 74 C 48 36, 118 112, 198 78 C 276 44, 344 106, 440 74' opacity='0.52'/%3E%3Cpath d='M-20 112 C 62 72, 134 156, 212 118 C 288 82, 352 146, 440 112' opacity='0.38'/%3E%3Cpath d='M-20 206 C 58 172, 118 242, 206 202 C 292 162, 354 234, 440 206' opacity='0.48'/%3E%3Cpath d='M-20 250 C 70 218, 132 288, 224 246 C 310 206, 368 274, 440 250' opacity='0.34'/%3E%3Cpath d='M-20 342 C 56 306, 138 378, 216 338 C 294 298, 360 364, 440 342' opacity='0.45'/%3E%3Cellipse cx='126' cy='144' rx='54' ry='26' transform='rotate(-14 126 144)' opacity='0.44'/%3E%3Cellipse cx='126' cy='144' rx='30' ry='13' transform='rotate(-14 126 144)' opacity='0.34'/%3E%3Cellipse cx='316' cy='292' rx='66' ry='30' transform='rotate(11 316 292)' opacity='0.42'/%3E%3Cellipse cx='316' cy='292' rx='36' ry='15' transform='rotate(11 316 292)' opacity='0.32'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 [data-theme="light"] {
-  --bg: #ffffff;
-  --bg-alt: #f6f8fa;
-  --surface: #ffffff;
-  --border: #d0d7de;
-  --text: #1f2328;
-  --muted: #59636e;
-  --accent: #ea580c;
-  --accent-hover: #c2410c;
-  --accent-secondary: #0284c7;
-  --code-bg: #eff1f3;
-  --tok-kw: #cf222e;
-  --tok-ty: #0550ae;
-  --tok-fn: #8250df;
-  --tok-str: #0a3069;
-  --tok-num: #0550ae;
-  --tok-cm: #6e7781;
+  /* Daylight USGS 7.5-Minute Quadrangle Field Survey Table */
+  --table-top: #d6cebe;
+  --table-mid: #c5bba7;
+  --table-edge: #a79c86;
+  --table-lamp: rgba(255, 250, 236, 0.42);
+  --table-lamp-cool: rgba(2, 132, 199, 0.05);
+  --table-grid: rgba(58, 46, 32, 0.055);
+  --table-text: #231e17;
+  --table-muted: #4d453a;
+
+  /* Survey Straightedge / Brushed Aluminum-Brass Scale Bar */
+  --bar-top: #eee7d7;
+  --bar-mid: #ded5c1;
+  --bar-bot: #c9bea6;
+  --bar-border: #9f927a;
+  --bar-ink: #1e2428;
+  --bar-muted: #464e54;
+  --bar-tick: rgba(56, 44, 28, 0.36);
+  --bar-tick-major: rgba(196, 72, 12, 0.72);
+
+  /* Authentic Archival USGS Quadrangle Paper */
+  --sheet-bg: #f7f2e4;
+  --sheet-bg-hi: #fcf9f0;
+  --sheet-bg-lo: #eee6d3;
+  --sheet-border: #c5b89e;
+  --sheet-neatline: #443d32;
+  --sheet-neatline-alt: #c8b89a;
+  --sheet-fold-hi: rgba(255, 255, 255, 0.46);
+  --sheet-fold-lo: rgba(94, 74, 44, 0.11);
+  --sheet-contour-opacity: 0.24;
+  --sheet-text: #1c2226;
+  --sheet-muted: #49525a;
+  --sheet-stamp: #6d6354;
+
+  /* Dossier & Waterproof Field Notebook */
+  --dossier-bg: #f3ead6;
+  --dossier-hi: #f9f3e4;
+  --dossier-border: #c9ba9c;
+  --notebook-bg: #fbf7ec;
+  --notebook-grid: rgba(3, 105, 161, 0.075);
+  --notebook-spine: #b94e14;
+  --notebook-margin: rgba(201, 74, 12, 0.3);
+
+  /* Specimen Cards */
+  --card-bg: rgba(255, 253, 247, 0.84);
+  --card-bg-hover: rgba(255, 255, 255, 0.98);
+  --card-border: #d4c8af;
+  --card-border-hi: rgba(255, 255, 255, 0.85);
+
+  /* Brand & Mineral Accents */
+  --accent: #cc4c0c;
+  --accent-hi: #e8621c;
+  --accent-lo: #8d2f04;
+  --accent-hover: #ab3c06;
+  --accent-secondary: #0369a1;
+  --brass-hi: #f3d287;
+  --brass-mid: #b98732;
+  --brass-lo: #6c4b14;
+  --brass-ink: #1e1507;
+  --stamp-red: #b53624;
+  --pr-purple: #7c3aed;
+
+  /* Ruggedized Portable Seismograph (dark anodized instrument sitting on light map!) */
+  --chassis-top: #2c353e;
+  --chassis-mid: #1e262d;
+  --chassis-lo: #141a20;
+  --chassis-border: #485664;
+  --drum-bg: #0f151b;
+  --drum-grid-minor: rgba(249, 115, 22, 0.09);
+  --drum-grid-major: rgba(249, 115, 22, 0.22);
+  --drum-ink: #eef3f7;
+  --drum-muted: #9cb0c0;
+
+  /* Inline Code & Field Notebook Syntax Tokens (Light Paper) */
+  --code-bg: rgba(3, 105, 161, 0.09);
+  --code-border: rgba(3, 105, 161, 0.22);
+  --tok-kw: #b91c1c;
+  --tok-ty: #0369a1;
+  --tok-fn: #6d28d9;
+  --tok-str: #0f5132;
+  --tok-num: #b45309;
+  --tok-cm: #64707c;
+
+  /* Depth & Hardware Shadows */
+  --shadow-sheet: 0 22px 46px rgba(58, 44, 24, 0.28), 0 4px 12px rgba(58, 44, 24, 0.16);
+  --shadow-card: 0 1px 2px rgba(52, 40, 22, 0.12), 0 8px 18px -6px rgba(52, 40, 22, 0.15);
+  --shadow-recess: inset 0 2px 5px rgba(48, 38, 22, 0.16), 0 1px 0 rgba(255, 255, 255, 0.85);
+  --screw-outer: #7f7667;
+  --screw-face: #d0c7b7;
+  --screw-hi: #f3eee3;
+  --screw-slot: #524b3f;
+  --led-color: #f97316;
+  --led-glow: rgba(249, 115, 22, 0.65);
+  --contour-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E%3Cg fill='none' stroke='%239a5c2e' stroke-width='1'%3E%3Cpath d='M-20 74 C 48 36, 118 112, 198 78 C 276 44, 344 106, 440 74' opacity='0.6'/%3E%3Cpath d='M-20 112 C 62 72, 134 156, 212 118 C 288 82, 352 146, 440 112' opacity='0.44'/%3E%3Cpath d='M-20 206 C 58 172, 118 242, 206 202 C 292 162, 354 234, 440 206' opacity='0.55'/%3E%3Cpath d='M-20 250 C 70 218, 132 288, 224 246 C 310 206, 368 274, 440 250' opacity='0.4'/%3E%3Cpath d='M-20 342 C 56 306, 138 378, 216 338 C 294 298, 360 364, 440 342' opacity='0.52'/%3E%3Cellipse cx='126' cy='144' rx='54' ry='26' transform='rotate(-14 126 144)' opacity='0.52'/%3E%3Cellipse cx='126' cy='144' rx='30' ry='13' transform='rotate(-14 126 144)' opacity='0.4'/%3E%3Cellipse cx='316' cy='292' rx='66' ry='30' transform='rotate(11 316 292)' opacity='0.5'/%3E%3Cellipse cx='316' cy='292' rx='36' ry='15' transform='rotate(11 316 292)' opacity='0.38'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
-    --bg: #ffffff;
-    --bg-alt: #f6f8fa;
-    --surface: #ffffff;
-    --border: #d0d7de;
-    --text: #1f2328;
-    --muted: #59636e;
-    --accent: #ea580c;
-    --accent-hover: #c2410c;
-    --accent-secondary: #0284c7;
-    --code-bg: #eff1f3;
-    --tok-kw: #cf222e;
-    --tok-ty: #0550ae;
-    --tok-fn: #8250df;
-    --tok-str: #0a3069;
-    --tok-num: #0550ae;
-    --tok-cm: #6e7781;
+    --table-top: #d6cebe;
+    --table-mid: #c5bba7;
+    --table-edge: #a79c86;
+    --table-lamp: rgba(255, 250, 236, 0.42);
+    --table-lamp-cool: rgba(2, 132, 199, 0.05);
+    --table-grid: rgba(58, 46, 32, 0.055);
+    --table-text: #231e17;
+    --table-muted: #4d453a;
+    --bar-top: #eee7d7;
+    --bar-mid: #ded5c1;
+    --bar-bot: #c9bea6;
+    --bar-border: #9f927a;
+    --bar-ink: #1e2428;
+    --bar-muted: #464e54;
+    --bar-tick: rgba(56, 44, 28, 0.36);
+    --bar-tick-major: rgba(196, 72, 12, 0.72);
+    --sheet-bg: #f7f2e4;
+    --sheet-bg-hi: #fcf9f0;
+    --sheet-bg-lo: #eee6d3;
+    --sheet-border: #c5b89e;
+    --sheet-neatline: #443d32;
+    --sheet-neatline-alt: #c8b89a;
+    --sheet-fold-hi: rgba(255, 255, 255, 0.46);
+    --sheet-fold-lo: rgba(94, 74, 44, 0.11);
+    --sheet-contour-opacity: 0.24;
+    --sheet-text: #1c2226;
+    --sheet-muted: #49525a;
+    --sheet-stamp: #6d6354;
+    --dossier-bg: #f3ead6;
+    --dossier-hi: #f9f3e4;
+    --dossier-border: #c9ba9c;
+    --notebook-bg: #fbf7ec;
+    --notebook-grid: rgba(3, 105, 161, 0.075);
+    --notebook-spine: #b94e14;
+    --notebook-margin: rgba(201, 74, 12, 0.3);
+    --card-bg: rgba(255, 253, 247, 0.84);
+    --card-bg-hover: rgba(255, 255, 255, 0.98);
+    --card-border: #d4c8af;
+    --card-border-hi: rgba(255, 255, 255, 0.85);
+    --accent: #cc4c0c;
+    --accent-hi: #e8621c;
+    --accent-lo: #8d2f04;
+    --accent-hover: #ab3c06;
+    --accent-secondary: #0369a1;
+    --brass-hi: #f3d287;
+    --brass-mid: #b98732;
+    --brass-lo: #6c4b14;
+    --brass-ink: #1e1507;
+    --stamp-red: #b53624;
+    --pr-purple: #7c3aed;
+    --chassis-top: #2c353e;
+    --chassis-mid: #1e262d;
+    --chassis-lo: #141a20;
+    --chassis-border: #485664;
+    --drum-bg: #0f151b;
+    --drum-grid-minor: rgba(249, 115, 22, 0.09);
+    --drum-grid-major: rgba(249, 115, 22, 0.22);
+    --drum-ink: #eef3f7;
+    --drum-muted: #9cb0c0;
+    --code-bg: rgba(3, 105, 161, 0.09);
+    --code-border: rgba(3, 105, 161, 0.22);
+    --tok-kw: #b91c1c;
+    --tok-ty: #0369a1;
+    --tok-fn: #6d28d9;
+    --tok-str: #0f5132;
+    --tok-num: #b45309;
+    --tok-cm: #64707c;
+    --shadow-sheet: 0 22px 46px rgba(58, 44, 24, 0.28), 0 4px 12px rgba(58, 44, 24, 0.16);
+    --shadow-card: 0 1px 2px rgba(52, 40, 22, 0.12), 0 8px 18px -6px rgba(52, 40, 22, 0.15);
+    --shadow-recess: inset 0 2px 5px rgba(48, 38, 22, 0.16), 0 1px 0 rgba(255, 255, 255, 0.85);
+    --screw-outer: #7f7667;
+    --screw-face: #d0c7b7;
+    --screw-hi: #f3eee3;
+    --screw-slot: #524b3f;
+    --led-color: #f97316;
+    --led-glow: rgba(249, 115, 22, 0.65);
+    --contour-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E%3Cg fill='none' stroke='%239a5c2e' stroke-width='1'%3E%3Cpath d='M-20 74 C 48 36, 118 112, 198 78 C 276 44, 344 106, 440 74' opacity='0.6'/%3E%3Cpath d='M-20 112 C 62 72, 134 156, 212 118 C 288 82, 352 146, 440 112' opacity='0.44'/%3E%3Cpath d='M-20 206 C 58 172, 118 242, 206 202 C 292 162, 354 234, 440 206' opacity='0.55'/%3E%3Cpath d='M-20 250 C 70 218, 132 288, 224 246 C 310 206, 368 274, 440 250' opacity='0.4'/%3E%3Cpath d='M-20 342 C 56 306, 138 378, 216 338 C 294 298, 360 364, 440 342' opacity='0.52'/%3E%3Cellipse cx='126' cy='144' rx='54' ry='26' transform='rotate(-14 126 144)' opacity='0.52'/%3E%3Cellipse cx='126' cy='144' rx='30' ry='13' transform='rotate(-14 126 144)' opacity='0.4'/%3E%3Cellipse cx='316' cy='292' rx='66' ry='30' transform='rotate(11 316 292)' opacity='0.5'/%3E%3Cellipse cx='316' cy='292' rx='36' ry='15' transform='rotate(11 316 292)' opacity='0.38'/%3E%3C/g%3E%3C/svg%3E");
   }
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
 
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  background-color: var(--table-mid);
+  background-image:
+    radial-gradient(ellipse 72% 38% at 50% 4%, var(--table-lamp), transparent 68%),
+    radial-gradient(ellipse 90% 55% at 22% 18%, var(--table-lamp-cool), transparent 72%),
+    radial-gradient(ellipse 118% 100% at 50% 50%, var(--table-top) 0%, var(--table-mid) 56%, var(--table-edge) 100%);
+  color: var(--sheet-text);
   line-height: 1.6;
+  min-height: 100vh;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* Subtle archival canvas/slate texture + UTM map table grid */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--table-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--table-grid) 1px, transparent 1px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.045'/%3E%3C/svg%3E");
+  background-size: 72px 72px, 72px 72px, 180px 180px;
 }
 
 a {
   color: var(--accent);
   text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
 }
 
 a:hover {
@@ -79,18 +326,36 @@ a:hover {
   text-decoration-color: var(--accent-hover);
 }
 
-.container {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 0 24px;
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.87em;
 }
 
+.container {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 24px;
+  position: relative;
+  z-index: 2;
+}
+
+/* ==========================================================================
+   STICKY SURVEY STRAIGHTEDGE / SCALE BAR TOPBAR
+   ========================================================================== */
+
 .topbar {
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 30;
+  background: linear-gradient(180deg, var(--bar-top) 0%, var(--bar-mid) 58%, var(--bar-bot) 100%);
+  border-bottom: 1px solid var(--bar-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 20px rgba(0, 0, 0, 0.32);
 }
 
 .topbar-inner {
@@ -98,9 +363,9 @@ a:hover {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  min-height: 54px;
+  padding-top: 7px;
+  padding-bottom: 7px;
   gap: 8px 20px;
 }
 
@@ -109,13 +374,35 @@ a:hover {
   align-items: center;
   gap: 10px;
   font-weight: 700;
-  font-size: 1.05rem;
-  color: var(--text);
+  font-size: 1.04rem;
+  color: var(--bar-ink);
   text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.brand:hover {
+  color: var(--bar-ink);
 }
 
 .brand img {
   border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(212, 162, 89, 0.45);
+}
+
+.brand-plate {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass-ink);
+  background: linear-gradient(180deg, var(--brass-hi) 0%, var(--brass-mid) 100%);
+  border: 1px solid var(--brass-lo);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .nav {
@@ -126,13 +413,16 @@ a:hover {
 }
 
 .nav a {
-  color: var(--muted);
+  color: var(--bar-muted);
   text-decoration: none;
-  font-size: 0.95rem;
-  font-weight: 500;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
-.nav a:hover { color: var(--text); }
+.nav a:hover {
+  color: var(--bar-ink);
+}
 
 .theme-toggle {
   display: inline-flex;
@@ -142,15 +432,22 @@ a:hover {
   height: 32px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
+  border: 1px solid var(--bar-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.14));
+  color: var(--bar-ink);
   cursor: pointer;
-  font-size: 1rem;
-  line-height: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.24);
+  transition: border-color 0.15s ease, transform 0.12s ease;
 }
 
-.theme-toggle:hover { border-color: var(--muted); }
+.theme-toggle:hover {
+  border-color: var(--accent);
+}
+
+.theme-toggle:active {
+  transform: translateY(1px);
+}
+
 .theme-toggle .icon-sun { display: block; }
 .theme-toggle .icon-moon { display: none; }
 [data-theme="light"] .theme-toggle .icon-sun { display: none; }
@@ -160,147 +457,764 @@ a:hover {
   :root:not([data-theme]) .theme-toggle .icon-moon { display: block; }
 }
 
-.hero {
-  padding: 72px 0 56px;
-  text-align: center;
-  border-bottom: 1px solid var(--border);
+/* Engraved survey straightedge tick graduations along bottom of topbar */
+.scale-edge {
+  height: 7px;
+  width: 100%;
+  border-top: 1px solid rgba(0, 0, 0, 0.22);
+  background-image:
+    repeating-linear-gradient(to right, var(--bar-tick-major) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(to right, var(--bar-tick) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(to right, var(--bar-tick) 0 1px, transparent 1px 8px);
+  background-size: 64px 7px, 16px 5px, 8px 3px;
+  background-position: center bottom, center bottom, center bottom;
+  background-repeat: repeat-x;
 }
 
+/* ==========================================================================
+   SURVEY MAP TABLE CANVAS & MARGIN FIELD PROPS
+   ========================================================================== */
+
+.survey-table {
+  position: relative;
+  padding: 36px 0 44px;
+}
+
+.table-section {
+  position: relative;
+  margin-bottom: 36px;
+  scroll-margin-top: 76px;
+}
+
+.table-section:last-child {
+  margin-bottom: 0;
+}
+
+.desk-prop {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  display: none;
+  opacity: 0.94;
+}
+
+@media (min-width: 1340px) {
+  .desk-prop {
+    display: block;
+  }
+}
+
+.prop-compass {
+  top: 56px;
+  left: max(10px, calc(50% - 690px));
+  transform: rotate(-8deg);
+}
+
+.prop-benchmark {
+  top: 90px;
+  right: max(12px, calc(50% - 686px));
+  transform: rotate(7deg);
+}
+
+.prop-pencil {
+  top: 470px;
+  right: max(22px, calc(50% - 664px));
+  transform: rotate(12deg);
+}
+
+/* ==========================================================================
+   USGS QUADRANGLE TOPOGRAPHIC SHEET (HERO + STRATA SHEET)
+   ========================================================================== */
+
+.quad-sheet {
+  position: relative;
+  background: linear-gradient(168deg, var(--sheet-bg-hi) 0%, var(--sheet-bg) 52%, var(--sheet-bg-lo) 100%);
+  border: 1px solid var(--sheet-border);
+  border-radius: 4px;
+  padding: 20px;
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+
+/* Seamless topographic elevation contours across the map paper */
+.quad-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--contour-svg);
+  background-size: 420px 420px;
+  opacity: var(--sheet-contour-opacity);
+}
+
+/* Subtle quarter-fold paper creases across the topographic sheet */
+.quad-sheet::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 1px), var(--sheet-fold-lo) calc(50% - 1px), var(--sheet-fold-hi) 50%, transparent calc(50% + 1px)),
+    linear-gradient(to bottom, transparent calc(52% - 1px), var(--sheet-fold-lo) calc(52% - 1px), var(--sheet-fold-hi) 52%, transparent calc(52% + 1px));
+}
+
+/* Classic USGS double neatline frame with alternating minute-bar border */
+.neatline {
+  position: relative;
+  z-index: 2;
+  border: 2px solid var(--sheet-neatline);
+  padding: 5px;
+}
+
+.neatline::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  border: 2px dashed var(--sheet-neatline-alt);
+  opacity: 0.72;
+}
+
+.neatline-inner {
+  border: 1px solid color-mix(in srgb, var(--sheet-neatline) 65%, transparent);
+  padding: 34px 36px 28px;
+  position: relative;
+}
+
+/* USGS Coordinate Collar Strip above & below the neatline */
+.quad-collar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 2px 30px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.71rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sheet-stamp);
+}
+
+.quad-collar-bottom {
+  padding: 12px 30px 2px;
+}
+
+.collar-center {
+  color: var(--sheet-muted);
+  letter-spacing: 0.14em;
+}
+
+/* Machined Brass Map Weights / Corner Thumbtacks */
+.brass-pin {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  z-index: 5;
+  background: radial-gradient(circle at 34% 30%, #fff2c2 0%, var(--brass-hi) 28%, var(--brass-mid) 68%, var(--brass-lo) 100%);
+  border: 1px solid var(--brass-lo);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.7),
+    0 3px 6px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.brass-pin::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(90, 60, 14, 0.45);
+}
+
+.pin-tl { top: 8px; left: 8px; }
+.pin-tr { top: 8px; right: 8px; }
+.pin-bl { bottom: 8px; left: 8px; }
+.pin-br { bottom: 8px; right: 8px; }
+
+/* Corner Registration Crosshairs inside Survey Sheet */
+.reg-mark {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.55;
+}
+
+.reg-mark::before,
+.reg-mark::after {
+  content: "";
+  position: absolute;
+  background: var(--sheet-stamp);
+}
+
+.reg-mark::before {
+  top: 6px;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.reg-mark::after {
+  left: 6px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.reg-tl { top: 10px; left: 10px; }
+.reg-tr { top: 10px; right: 10px; }
+.reg-bl { bottom: 10px; left: 10px; }
+.reg-br { bottom: 10px; right: 10px; }
+
+/* ==========================================================================
+   HERO CONTENT & LOGO DATUM BEZEL
+   ========================================================================== */
+
 .hero-inner {
-  max-width: 760px;
+  max-width: 780px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.logo-bezel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  margin-bottom: 18px;
+  border-radius: 26px;
+  background: linear-gradient(145deg, var(--brass-hi) 0%, var(--brass-mid) 48%, var(--brass-lo) 100%);
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65);
 }
 
 .hero-logo {
+  display: block;
   border-radius: 20px;
-  margin-bottom: 20px;
-  border: 1px solid var(--border);
+  border: 2px solid #0e141c;
 }
 
-.hero h1 {
-  font-size: clamp(2rem, 4vw, 2.8rem);
+.hero-kicker {
+  margin: 0 0 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hero-inner h1 {
+  font-size: clamp(1.85rem, 3.6vw, 2.55rem);
   line-height: 1.15;
   margin: 0 0 12px;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--sheet-text);
 }
 
 .epigraph {
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
   font-style: italic;
   color: var(--accent);
-  font-size: 1rem;
-  margin: 0 auto 18px;
-  opacity: 0.92;
-}
-
-.section-lead {
-  color: var(--muted);
-  margin: -12px 0 22px;
-  font-size: 0.98rem;
-  max-width: 680px;
+  font-size: 1.06rem;
+  margin: 0 auto 16px;
 }
 
 .subtitle {
-  font-size: 1.1rem;
-  color: var(--muted);
-  margin: 0 auto 28px;
+  font-size: 1.05rem;
+  color: var(--sheet-muted);
+  margin: 0 auto 24px;
+  max-width: 680px;
 }
 
+.subtitle strong {
+  color: var(--sheet-text);
+}
+
+/* Tactile Recessed Install Plate with Copy Button */
 .install-box {
-  display: inline-block;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 20px;
-  margin-bottom: 24px;
-  font-size: 0.98rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--drum-bg);
+  color: var(--drum-ink);
+  border: 1px solid var(--chassis-border);
+  border-radius: 8px;
+  padding: 9px 10px 9px 16px;
+  margin-bottom: 22px;
+  font-size: 0.95rem;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
-code {
+.install-prompt {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: var(--code-bg);
-  padding: 2px 6px;
-  border-radius: 5px;
-  font-size: 0.9em;
+  color: var(--accent);
+  font-weight: 700;
+  user-select: none;
 }
 
-.install-box code,
-.code-block code {
+.install-box code {
   background: transparent;
+  border: none;
   padding: 0;
+  color: var(--drum-ink);
+  font-size: 0.94rem;
 }
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #27323c 0%, #192128 100%);
+  color: #cdd9e5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.copy-btn:hover {
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.copy-btn:active {
+  transform: translateY(1px);
+}
+
+.copy-btn .icon-check { display: none; }
+.copy-btn.copied {
+  border-color: #22c55e;
+  color: #4ade80;
+}
+.copy-btn.copied .icon-copy { display: none; }
+.copy-btn.copied .icon-check { display: block; }
 
 .cta-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
+  margin-bottom: 28px;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   padding: 10px 18px;
-  border-radius: 8px;
+  border-radius: 7px;
   font-weight: 600;
   text-decoration: none;
-  font-size: 0.95rem;
+  font-size: 0.93rem;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.btn:active {
+  transform: translateY(1px);
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 55%, var(--accent-lo) 100%);
   color: #ffffff;
+  border: 1px solid var(--accent-lo);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 3px 10px rgba(154, 52, 18, 0.35);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: linear-gradient(180deg, #fdba74 0%, var(--accent-hi) 50%, var(--accent) 100%);
   color: #ffffff;
 }
 
 .btn-secondary {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--sheet-bg-hi) 0%, var(--sheet-bg-lo) 100%);
+  color: var(--sheet-text);
+  border: 1px solid var(--sheet-border);
+  box-shadow: inset 0 1px 0 var(--card-border-hi), 0 2px 5px rgba(0, 0, 0, 0.14);
 }
 
 .btn-secondary:hover {
   border-color: var(--accent);
-  color: var(--text);
+  color: var(--sheet-text);
 }
 
-.section {
-  padding: 56px 0;
-  scroll-margin-top: 64px;
+/* ==========================================================================
+   INTERACTIVE SEISMOGRAPH DRUM RECORDER WIDGET
+   ========================================================================== */
+
+.seismo-unit {
+  margin: 0 auto 26px;
+  max-width: 820px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--chassis-top) 0%, var(--chassis-mid) 52%, var(--chassis-lo) 100%);
+  border: 1px solid var(--chassis-border);
+  padding: 12px 14px 14px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 26px rgba(0, 0, 0, 0.38);
+  text-align: left;
+  position: relative;
 }
 
-.section-alt {
-  background: var(--bg-alt);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+.seismo-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 10px;
 }
 
-.hero + .section-alt {
-  border-top: none;
+.seismo-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--drum-ink);
 }
 
-.oss-section {
-  padding: 40px 0;
+.status-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--led-color);
+  box-shadow: 0 0 8px var(--led-glow), inset 0 1px 1px rgba(255, 255, 255, 0.7);
+  flex-shrink: 0;
+}
+
+.seismo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.seed-btn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid #3c4b59;
+  background: linear-gradient(180deg, #25303a 0%, #171f26 100%);
+  color: #b2c3d2;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.seed-btn:hover {
+  border-color: var(--brass-mid);
+  color: #ffffff;
+}
+
+.seed-btn.active {
+  background: linear-gradient(180deg, var(--brass-hi) 0%, var(--brass-mid) 100%);
+  color: var(--brass-ink);
+  border-color: var(--brass-lo);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.replay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid #9a3412;
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 5px rgba(0, 0, 0, 0.4);
+}
+
+.replay-btn:hover {
+  filter: brightness(1.08);
+}
+
+.replay-btn:active {
+  transform: translateY(1px);
+}
+
+.seismo-drum {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: var(--drum-bg);
+  background-image:
+    linear-gradient(to right, var(--drum-grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--drum-grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--drum-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--drum-grid-minor) 1px, transparent 1px);
+  background-size: 64px 32px, 64px 32px, 16px 8px, 16px 8px;
+  border: 1px solid #090d11;
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.8),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.seismo-svg {
+  display: block;
+  width: 100%;
+  height: 112px;
+}
+
+.seismo-trace-bg {
+  fill: none;
+  stroke: rgba(56, 189, 248, 0.24);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+
+.seismo-trace {
+  fill: none;
+  stroke: #f97316;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.55));
+}
+
+.seismo-stylus-line {
+  stroke: rgba(242, 207, 132, 0.55);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.seismo-marker-line {
+  stroke: rgba(56, 189, 248, 0.45);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.seismo-marker-label {
+  fill: #93c5fd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.seismo-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--drum-muted);
+}
+
+.seismo-telemetry strong {
+  color: var(--drum-ink);
+  font-weight: 700;
+}
+
+.seismo-telemetry .tel-accent {
+  color: #fb923c;
+}
+
+.seismo-telemetry .tel-cyan {
+  color: #7dd3fc;
+}
+
+/* ==========================================================================
+   USGS SURVEY TITLE BLOCK & GRAPHIC BAR SCALE
+   ========================================================================== */
+
+.title-block {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--sheet-neatline);
+  background: color-mix(in srgb, var(--sheet-bg-lo) 76%, transparent);
+}
+
+.tb-cell {
+  padding: 10px 14px;
+  border-right: 1px solid color-mix(in srgb, var(--sheet-neatline) 55%, transparent);
+  text-align: left;
+}
+
+.tb-cell:last-child {
+  border-right: none;
+}
+
+.tb-label {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sheet-stamp);
+  margin-bottom: 2px;
+}
+
+.tb-value {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--sheet-text);
+}
+
+.bar-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  margin-top: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  color: var(--sheet-stamp);
+}
+
+.scale-graphic {
+  display: inline-flex;
+  align-items: stretch;
+  height: 7px;
+  width: 156px;
+  border: 1px solid var(--sheet-neatline);
+  overflow: hidden;
+}
+
+.scale-graphic span {
+  flex: 1;
+}
+
+.scale-graphic span:nth-child(odd) {
+  background: var(--sheet-neatline);
+}
+
+.scale-graphic span:nth-child(even) {
+  background: transparent;
+}
+
+/* ==========================================================================
+   FIELD SURVEY DOSSIER — CONTRIBUTED TO
+   ========================================================================== */
+
+.dossier-sheet {
+  position: relative;
+  margin-top: 18px;
+  background: linear-gradient(172deg, var(--dossier-hi) 0%, var(--dossier-bg) 100%);
+  border: 1px solid var(--dossier-border);
+  border-radius: 6px;
+  padding: 28px 32px 26px;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* Manila Survey File Tab protruding along top-left edge */
+.dossier-tab {
+  position: absolute;
+  top: -24px;
+  left: 28px;
+  height: 24px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--dossier-hi);
+  border: 1px solid var(--dossier-border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sheet-stamp);
+}
+
+/* Authentic tilted rubber ink stamp */
+.rubber-stamp {
+  position: absolute;
+  top: 20px;
+  right: 26px;
+  padding: 4px 11px;
+  border: 2px solid var(--stamp-red);
+  border-radius: 4px;
+  color: var(--stamp-red);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(4deg);
+  opacity: 0.82;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--stamp-red) 30%, transparent);
 }
 
 .oss-header {
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
-.oss-header h2 {
+.sheet-code {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.oss-header h2,
+.sheet-header h2,
+.notebook-header h2 {
+  font-size: 1.58rem;
+  line-height: 1.2;
   margin: 0 0 8px;
+  letter-spacing: -0.015em;
+  color: var(--sheet-text);
 }
 
-.oss-lead {
+.oss-lead,
+.section-lead {
   margin: 0 auto;
-  max-width: 660px;
-  color: var(--muted);
+  max-width: 680px;
+  color: var(--sheet-muted);
   font-size: 0.96rem;
+}
+
+.sheet-header .section-lead,
+.notebook-header .section-lead {
+  margin: 0 0 24px;
 }
 
 .oss-wall {
@@ -313,16 +1227,18 @@ code {
 .oss-tile {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  transition: border-color 0.15s ease;
+  gap: 13px;
+  padding: 13px 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
 .oss-tile:hover {
   border-color: var(--accent);
+  transform: translateY(-1px);
 }
 
 .oss-logo-link {
@@ -360,13 +1276,13 @@ code {
 .oss-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
 .oss-name {
-  color: var(--text);
-  font-weight: 600;
+  color: var(--sheet-text);
+  font-weight: 700;
   font-size: 0.95rem;
   line-height: 1.25;
   text-decoration: none;
@@ -387,97 +1303,366 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 4px;
   background: var(--code-bg);
-  border: 1px solid var(--border);
-  color: var(--muted);
+  border: 1px solid var(--card-border);
+  color: var(--sheet-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.76rem;
-  line-height: 1.3;
+  font-size: 0.75rem;
+  line-height: 1.35;
   text-decoration: none;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .oss-pr svg {
-  color: #a371f7;
+  color: var(--pr-purple);
   flex-shrink: 0;
-}
-
-[data-theme="light"] .oss-pr svg {
-  color: #8250df;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .oss-pr svg {
-    color: #8250df;
-  }
 }
 
 .oss-pr:hover {
   border-color: var(--accent);
-  color: var(--text);
+  color: var(--sheet-text);
 }
 
 .oss-footnote {
   margin: 20px auto 0;
-  max-width: 740px;
+  max-width: 760px;
   text-align: center;
-  color: var(--muted);
+  color: var(--sheet-muted);
   font-size: 0.88rem;
 }
 
-.section h2 {
-  font-size: 1.6rem;
-  margin: 0 0 24px;
+/* ==========================================================================
+   GEOLOGICAL STRATA — CORE PILLARS QUADRANGLE SHEET
+   ========================================================================== */
+
+.strata-sheet {
+  padding: 36px 38px 34px;
+}
+
+.strata-sheet .sheet-header {
+  position: relative;
+  z-index: 2;
 }
 
 .grid {
+  position: relative;
+  z-index: 2;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(285px, 1fr));
   gap: 18px;
 }
 
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
+  position: relative;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-top: 3px solid var(--stratum-color, var(--accent));
+  border-radius: 6px;
+  padding: 18px 20px 20px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.card:hover {
+  background: var(--card-bg-hover);
+  border-color: var(--stratum-color, var(--accent));
+  transform: translateY(-2px);
+}
+
+.stratum-1 { --stratum-color: #f97316; }
+.stratum-2 { --stratum-color: #38bdf8; }
+.stratum-3 { --stratum-color: #d4a259; }
+.stratum-4 { --stratum-color: #10b981; }
+.stratum-5 { --stratum-color: #a78bfa; }
+.stratum-6 { --stratum-color: #f59e0b; }
+
+[data-theme="light"] .stratum-1 { --stratum-color: #cc4c0c; }
+[data-theme="light"] .stratum-2 { --stratum-color: #0369a1; }
+[data-theme="light"] .stratum-3 { --stratum-color: #a37424; }
+[data-theme="light"] .stratum-4 { --stratum-color: #047857; }
+[data-theme="light"] .stratum-5 { --stratum-color: #6d28d9; }
+[data-theme="light"] .stratum-6 { --stratum-color: #b45309; }
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .stratum-1 { --stratum-color: #cc4c0c; }
+  :root:not([data-theme]) .stratum-2 { --stratum-color: #0369a1; }
+  :root:not([data-theme]) .stratum-3 { --stratum-color: #a37424; }
+  :root:not([data-theme]) .stratum-4 { --stratum-color: #047857; }
+  :root:not([data-theme]) .stratum-5 { --stratum-color: #6d28d9; }
+  :root:not([data-theme]) .stratum-6 { --stratum-color: #b45309; }
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.stratum-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--stratum-color, var(--accent));
+}
+
+.card-icon {
+  color: var(--stratum-color, var(--accent));
+  opacity: 0.92;
+  flex-shrink: 0;
 }
 
 .card h3 {
   margin: 0 0 8px;
-  font-size: 1.08rem;
+  font-size: 1.05rem;
+  line-height: 1.28;
+  color: var(--sheet-text);
 }
 
 .card p {
   margin: 0;
-  color: var(--muted);
-  font-size: 0.95rem;
+  color: var(--sheet-muted);
+  font-size: 0.93rem;
 }
 
-.callout-note {
-  margin-top: 24px;
-  padding: 16px 20px;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+/* ==========================================================================
+   RUGGEDIZED FIELD CONSOLE — CLI & GITHUB ACTION
+   ========================================================================== */
+
+.console-chassis {
+  position: relative;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--chassis-top) 0%, var(--chassis-mid) 45%, var(--chassis-lo) 100%);
+  border: 1px solid var(--chassis-border);
+  padding: 28px 34px 30px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    var(--shadow-sheet);
+  color: var(--drum-ink);
+}
+
+/* Machined Corner Slotted Screws on Instrument Chassis */
+.screw {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--screw-hi) 0%, var(--screw-face) 60%, var(--screw-outer) 100%);
+  border: 1px solid var(--screw-outer);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.screw::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 2px;
+  right: 2px;
+  height: 1.5px;
+  background: var(--screw-slot);
+  transform: rotate(-32deg);
+}
+
+.screw-tl { top: 12px; left: 12px; }
+.screw-tr { top: 12px; right: 12px; }
+.screw-bl { bottom: 12px; left: 12px; }
+.screw-br { bottom: 12px; right: 12px; }
+
+.console-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 20px;
-  scroll-margin-top: 72px;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.console-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brass-hi);
+}
+
+.console-chassis h2 {
+  font-size: 1.55rem;
+  margin: 0 0 8px;
+  color: #f3f7fa;
+}
+
+.console-chassis .section-lead {
+  color: var(--drum-muted);
+  margin: 0 0 18px;
+}
+
+.console-chassis .section-lead code {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #bae6fd;
+}
+
+.terminal-screen {
+  position: relative;
+  background: var(--drum-bg);
+  border: 1px solid #080c10;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.78),
+    0 1px 0 rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.terminal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--drum-muted);
+}
+
+.terminal-screen .code-block {
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 18px 20px;
+  color: #e6edf3;
+}
+
+.terminal-screen .tok-cm {
+  color: #8298ab;
+}
+
+/* ==========================================================================
+   WATERPROOF FIELD NOTEBOOK — SIMWORLD CODE EXAMPLE + COYOTE ADVISORY TAG
+   ========================================================================== */
+
+.notebook-sheet {
+  position: relative;
+  background-color: var(--notebook-bg);
+  background-image:
+    linear-gradient(to right, var(--notebook-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--notebook-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  border: 1px solid var(--sheet-border);
+  border-left: 16px solid var(--notebook-spine);
+  border-radius: 4px 10px 10px 4px;
+  padding: 32px 34px 30px 42px;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* Stitched spine & red vertical surveyor margin line */
+.notebook-sheet::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 20px;
+  width: 1px;
+  background: var(--notebook-margin);
+  pointer-events: none;
+}
+
+.notebook-sheet::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: -10px;
+  width: 4px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 240, 210, 0.45) 0 10px,
+    transparent 10px 20px
+  );
+  pointer-events: none;
+}
+
+.notebook-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.page-stamp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sheet-stamp);
+  border: 1px solid var(--card-border);
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--card-bg);
+}
+
+.code-block {
+  margin: 0;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 20px 22px;
+  overflow-x: auto;
+  font-size: 0.91rem;
+  line-height: 1.58;
+  box-shadow: var(--shadow-recess);
+}
+
+.code-block code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.tok-kw { color: var(--tok-kw); }
+.tok-ty { color: var(--tok-ty); }
+.tok-fn { color: var(--tok-fn); }
+.tok-str { color: var(--tok-str); }
+.tok-num { color: var(--tok-num); }
+.tok-cm { color: var(--tok-cm); font-style: italic; }
+
+/* Pinned Field Survey Advisory Card (#vs-coyote) */
+.callout-note {
+  position: relative;
+  margin-top: 24px;
+  padding: 16px 20px 16px 22px;
+  background: var(--dossier-bg);
+  border: 1px solid var(--dossier-border);
+  border-left: 4px solid var(--brass-mid);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 22px;
+  scroll-margin-top: 80px;
+  box-shadow: var(--shadow-card);
 }
 
 .callout-note p {
   margin: 0;
-  color: var(--muted);
+  color: var(--sheet-muted);
   font-size: 0.92rem;
 }
 
 .callout-note strong {
-  color: var(--text);
+  color: var(--sheet-text);
 }
 
 .callout-links {
@@ -496,40 +1681,188 @@ code {
   white-space: nowrap;
 }
 
-.code-block {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  overflow-x: auto;
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
-.tok-kw { color: var(--tok-kw); }
-.tok-ty { color: var(--tok-ty); }
-.tok-fn { color: var(--tok-fn); }
-.tok-str { color: var(--tok-str); }
-.tok-num { color: var(--tok-num); }
-.tok-cm { color: var(--tok-cm); font-style: italic; }
+/* ==========================================================================
+   USGS MAP COLOPHON FOOTER & MAGNETIC DECLINATION DIAGRAM
+   ========================================================================== */
 
 .footer {
-  border-top: 1px solid var(--border);
-  padding: 24px 0;
-  color: var(--muted);
-  font-size: 0.9rem;
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid color-mix(in srgb, var(--sheet-border) 55%, transparent);
+  padding: 24px 0 32px;
+  color: var(--table-muted);
+  font-size: 0.88rem;
 }
 
 .footer a {
-  color: var(--muted);
+  color: var(--table-text);
   text-decoration: none;
+  opacity: 0.85;
 }
 
-.footer a:hover { color: var(--text); }
+.footer a:hover {
+  color: var(--accent);
+  opacity: 1;
+}
 
 .footer-inner {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px 24px;
+}
+
+.colophon-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.declination-svg {
+  flex-shrink: 0;
+  color: var(--table-text);
+  opacity: 0.82;
+}
+
+.colophon-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.colophon-datum {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--table-muted);
+}
+
+/* ==========================================================================
+   RESPONSIVE REFINEMENTS
+   ========================================================================== */
+
+@media (max-width: 820px) {
+  .title-block {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tb-cell:nth-child(2) {
+    border-right: none;
+  }
+
+  .tb-cell:nth-child(1),
+  .tb-cell:nth-child(2) {
+    border-bottom: 1px solid color-mix(in srgb, var(--sheet-neatline) 55%, transparent);
+  }
+
+  .rubber-stamp {
+    position: static;
+    display: inline-block;
+    margin-bottom: 10px;
+    transform: rotate(-1.5deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding: 0 14px;
+  }
+
+  .survey-table {
+    padding: 24px 0 32px;
+  }
+
+  .quad-sheet {
+    padding: 12px;
+  }
+
+  .neatline-inner {
+    padding: 24px 16px 20px;
+  }
+
+  .strata-sheet {
+    padding: 24px 18px 22px;
+  }
+
+  .dossier-sheet {
+    padding: 22px 18px 20px;
+  }
+
+  .console-chassis {
+    padding: 22px 18px 20px;
+  }
+
+  .notebook-sheet {
+    border-left-width: 10px;
+    padding: 24px 16px 22px 24px;
+  }
+
+  .notebook-sheet::before {
+    left: 10px;
+  }
+
+  .nav {
+    gap: 6px 12px;
+  }
+
+  .nav a {
+    font-size: 0.84rem;
+  }
+
+  .quad-collar {
+    padding: 2px 26px 10px;
+    font-size: 0.65rem;
+  }
+
+  .quad-collar-bottom {
+    padding: 10px 26px 2px;
+  }
+
+  .install-box {
+    max-width: 100%;
+    padding: 8px 8px 8px 12px;
+    gap: 8px;
+    font-size: 0.8rem;
+  }
+
+  .install-box code {
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .title-block {
+    grid-template-columns: 1fr;
+  }
+
+  .tb-cell {
+    border-right: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--sheet-neatline) 55%, transparent);
+  }
+
+  .tb-cell:last-child {
+    border-bottom: none;
+  }
+
+  .oss-tile {
+    width: 100%;
+  }
+
+  .oss-name {
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .btn,
+  .card,
+  .oss-tile,
+  .copy-btn {
+    transition: none;
+  }
 }
