@@ -127,6 +127,202 @@ public sealed class VirtualPrimitivesTests
     }
 
     [Fact]
+    public void SimFileStream_CopyToCopyToAsyncReadWriteByteAndApmWorkDeterministically()
+    {
+        var world = new SimWorld(seed: 30021);
+        world.Run(async sim =>
+        {
+            var host = sim.AddHost("fs-copy-host", async hostCtx =>
+            {
+                _ = hostCtx;
+                using (var writer = SimFileHooks.CreateFileStream("bytes.bin", FileMode.Create, FileAccess.ReadWrite))
+                {
+                    writer.WriteByte((byte)'A');
+                    writer.WriteByte((byte)'B');
+                    writer.WriteByte((byte)'C');
+                    writer.Write("DEFGHI"u8);
+                    writer.Flush(flushToDisk: true);
+
+                    writer.Position = 0;
+                    Assert.Equal('A', writer.ReadByte());
+                    Assert.Equal('B', writer.ReadByte());
+
+                    // CopyTo from current Position -> MemoryStream
+                    using var partial = new MemoryStream();
+                    writer.CopyTo(partial);
+                    Assert.Equal("CDEFGHI", Encoding.UTF8.GetString(partial.ToArray()));
+                    Assert.Equal(-1, writer.ReadByte());
+
+                    // CopyTo with explicit small bufferSize into another SimFileStream
+                    writer.Position = 0;
+                    using (var dst = SimFileHooks.CreateFileStream("copy-sync.bin", FileMode.Create, FileAccess.ReadWrite))
+                    {
+                        writer.CopyTo(dst, bufferSize: 2);
+                        dst.Flush(flushToDisk: true);
+                        dst.Position = 0;
+                        using var check = new MemoryStream();
+                        dst.CopyTo(check, bufferSize: 4);
+                        Assert.Equal("ABCDEFGHI", Encoding.UTF8.GetString(check.ToArray()));
+                    }
+
+                    // CopyToAsync across SimFileStreams with virtual disk latency & small chunks
+                    var copyThreadId = Environment.CurrentManagedThreadId;
+                    writer.Position = 0;
+                    using (var asyncDst = SimFileHooks.CreateFileStream("copy-async.bin", FileMode.Create, FileAccess.ReadWrite))
+                    {
+                        await writer.CopyToAsync(asyncDst, bufferSize: 3, CancellationToken.None);
+                        Assert.Equal(copyThreadId, Environment.CurrentManagedThreadId);
+                        Assert.Same(hostCtx, SimContext.CurrentHost);
+                        await asyncDst.FlushAsync(CancellationToken.None);
+                        asyncDst.Position = 0;
+                        using var verify = new MemoryStream();
+                        await asyncDst.CopyToAsync(verify);
+                        Assert.Equal("ABCDEFGHI", Encoding.UTF8.GetString(verify.ToArray()));
+
+                        // Empty remaining bytes fast-path
+                        using var emptyDest = new MemoryStream();
+                        await asyncDst.CopyToAsync(emptyDest, bufferSize: 4, CancellationToken.None);
+                        Assert.Empty(emptyDest.ToArray());
+                    }
+
+                    // Mid-flight source disposal during CopyToAsync raises ObjectDisposedException cleanly
+                    using (var midDisposeSrc = SimFileHooks.OpenRead("bytes.bin"))
+                    using (var midDisposeDst = new MemoryStream())
+                    {
+                        var copyTask = midDisposeSrc.CopyToAsync(midDisposeDst, bufferSize: 2, CancellationToken.None);
+                        midDisposeSrc.Dispose();
+                        await Assert.ThrowsAsync<ObjectDisposedException>(() => copyTask);
+                    }
+
+                    // CopyTo / CopyToAsync argument & state validation
+                    Assert.Throws<ArgumentNullException>(() => writer.CopyTo(null!));
+                    Assert.Throws<ArgumentOutOfRangeException>(() => writer.CopyTo(new MemoryStream(), 0));
+                    Assert.Throws<ArgumentNullException>(() => { _ = writer.CopyToAsync(null!, 16, CancellationToken.None); });
+                    Assert.Throws<ArgumentOutOfRangeException>(() => { _ = writer.CopyToAsync(new MemoryStream(), -1, CancellationToken.None); });
+
+                    using var readOnlyDest = new MemoryStream([1, 2], writable: false);
+                    Assert.Throws<NotSupportedException>(() => writer.CopyTo(readOnlyDest));
+                    Assert.Throws<NotSupportedException>(() => { _ = writer.CopyToAsync(readOnlyDest, 16, CancellationToken.None); });
+
+                    var disposedDest = new MemoryStream();
+                    disposedDest.Dispose();
+                    Assert.Throws<ObjectDisposedException>(() => writer.CopyTo(disposedDest));
+
+                    using var cts = new CancellationTokenSource();
+                    await cts.CancelAsync();
+                    writer.Position = 0;
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                        () => writer.CopyToAsync(new MemoryStream(), 4, cts.Token));
+                }
+
+                // Write-only stream rejects CopyTo / ReadByte; read-only stream rejects WriteByte
+                using (var writeOnly = SimFileHooks.OpenWrite("bytes.bin"))
+                {
+                    Assert.Throws<NotSupportedException>(() => writeOnly.CopyTo(new MemoryStream()));
+                    Assert.Throws<NotSupportedException>(() => writeOnly.ReadByte());
+                }
+
+                using (var readOnly = SimFileHooks.OpenRead("bytes.bin"))
+                {
+                    Assert.Throws<NotSupportedException>(() => readOnly.WriteByte(1));
+                }
+
+                // Deterministic APM BeginWrite/EndWrite and BeginRead/EndRead (zero ThreadPool escape)
+                var simThreadId = Environment.CurrentManagedThreadId;
+                using (var apm = SimFileHooks.CreateFileStream("apm.bin", FileMode.Create, FileAccess.ReadWrite))
+                using (var other = SimFileHooks.CreateFileStream("apm-other.bin", FileMode.Create, FileAccess.ReadWrite))
+                {
+                    var writeCallbackThread = -1;
+                    object? writeStateSeen = null;
+                    var writeData = Encoding.UTF8.GetBytes("apm-payload");
+                    var writeAr = apm.BeginWrite(writeData, 0, writeData.Length, ar =>
+                    {
+                        writeCallbackThread = Environment.CurrentManagedThreadId;
+                        writeStateSeen = ar.AsyncState;
+                        Assert.True(ar.IsCompleted);
+                        Assert.True(ar.CompletedSynchronously);
+                        using (var handle = ar.AsyncWaitHandle)
+                        {
+                            Assert.True(handle.WaitOne(0));
+                        }
+                    }, "w-state");
+                    Assert.Equal(simThreadId, writeCallbackThread);
+                    Assert.Equal("w-state", writeStateSeen);
+                    Assert.Throws<ArgumentException>(() => apm.EndRead(writeAr));
+                    Assert.Throws<ArgumentException>(() => other.EndWrite(writeAr));
+                    Assert.Throws<ArgumentException>(() => apm.EndWrite(Task.CompletedTask));
+                    apm.EndWrite(writeAr);
+                    Assert.Throws<InvalidOperationException>(() => apm.EndWrite(writeAr));
+                    Assert.Throws<ArgumentNullException>(() => apm.EndWrite(null!));
+
+                    // Disposing AsyncWaitHandle on prior APM result must not affect subsequent APM calls
+                    apm.Position = 0;
+                    var readBuf = new byte[32];
+                    var readCallbackThread = -1;
+                    var reentrantBytes = -1;
+                    var readAr = apm.BeginRead(readBuf, 0, readBuf.Length, ar =>
+                    {
+                        readCallbackThread = Environment.CurrentManagedThreadId;
+                        using (var handle = ar.AsyncWaitHandle)
+                        {
+                            Assert.True(handle.WaitOne(0));
+                        }
+
+                        reentrantBytes = apm.EndRead(ar);
+                    }, "r-state");
+                    Assert.Equal(simThreadId, readCallbackThread);
+                    Assert.Equal("r-state", readAr.AsyncState);
+                    Assert.Equal("apm-payload", Encoding.UTF8.GetString(readBuf, 0, reentrantBytes));
+                    Assert.Throws<InvalidOperationException>(() => apm.EndRead(readAr));
+                    Assert.Throws<ArgumentNullException>(() => apm.EndRead(null!));
+
+                    // Callback-less BeginRead/EndRead
+                    apm.Position = 0;
+                    var noCallbackAr = apm.BeginRead(readBuf, 0, 3, callback: null, state: null);
+                    Assert.Equal(3, apm.EndRead(noCallbackAr));
+                }
+            });
+
+            await sim.DelayAsync(TimeSpan.FromSeconds(1));
+            Assert.True(host.FileSystem.Exists("copy-sync.bin"));
+            Assert.True(host.FileSystem.Exists("copy-async.bin"));
+        });
+    }
+
+    [Fact]
+    public void SimFileStream_UnsupportedOsHandleAndLockMembersThrowCleanExceptions()
+    {
+        var world = new SimWorld(seed: 30022);
+        world.Run(async sim =>
+        {
+            _ = sim.AddHost("fs-unsupported-host", async hostCtx =>
+            {
+                _ = hostCtx;
+                var fs = SimFileHooks.CreateFileStream("lock.bin", FileMode.Create, FileAccess.ReadWrite);
+                Assert.Throws<NotSupportedException>(() => _ = fs.SafeFileHandle);
+#pragma warning disable CS0618, CA1416 // Intentionally verifying Handle and Lock/Unlock overrides throw clean exceptions instead of NullReferenceException
+                Assert.Throws<NotSupportedException>(() => _ = fs.Handle);
+                Assert.Throws<NotSupportedException>(() => fs.Lock(0, 10));
+                Assert.Throws<NotSupportedException>(() => fs.Unlock(0, 10));
+                Assert.Throws<ArgumentOutOfRangeException>(() => fs.Lock(-1, 10));
+                Assert.Throws<ArgumentOutOfRangeException>(() => fs.Unlock(0, -1));
+
+                fs.Dispose();
+                Assert.Throws<ObjectDisposedException>(() => _ = fs.SafeFileHandle);
+                Assert.Throws<ObjectDisposedException>(() => _ = fs.Handle);
+                Assert.Throws<ArgumentOutOfRangeException>(() => fs.Lock(-1, 1));
+                Assert.Throws<ArgumentOutOfRangeException>(() => fs.Unlock(0, -1));
+                Assert.Throws<ObjectDisposedException>(() => fs.Lock(0, 1));
+                Assert.Throws<ObjectDisposedException>(() => fs.Unlock(0, 1));
+#pragma warning restore CS0618, CA1416
+                await Task.CompletedTask;
+            });
+
+            await sim.DelayAsync(TimeSpan.FromMilliseconds(50));
+        });
+    }
+
+    [Fact]
     public void UnmodifiedSystemThreadingTimer_FiresDeterministicallyInVirtualTime()
     {
         var world = new SimWorld(seed: 3003);
