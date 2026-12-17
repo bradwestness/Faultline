@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-16
+
 ### Fixed
 - **Complete `FileStream` Virtual Member Overrides in `SimFileStream`:** Overrode `CopyTo`, `CopyToAsync`, `ReadByte`, `WriteByte`, `BeginRead`/`EndRead`, `BeginWrite`/`EndWrite`, `Lock`/`Unlock`, `SafeFileHandle`, and `Handle` in `SimFileStream` so callers never hit `NullReferenceException` on the uninitialized base `FileStream._strategy` field (with deterministic single-threaded APM completion and clean `NotSupportedException` for OS-only handle/lock APIs).
 
@@ -217,7 +219,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Roslyn Non-Determinism Analyzers (`Faultline.Analyzers`):** `FL0001` (`new Thread`), `FL0002` (`Parallel.*` / PLINQ `AsParallel()`), `FL0003` (`Thread.Sleep`), and `FL0004` (`[DllImport]` / `[LibraryImport]` P/Invoke).
 - **Samples:** `samples/Faultline.Samples.LeaderElection` (3-node Raft-style leader election over `SimNetwork` + `SimFileSystem`) and `samples/Faultline.Samples.WriteAheadLog` (checksum-framed crash-consistent WAL with torn-tail recovery).
 
-[Unreleased]: https://github.com/bradwestness/Faultline/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/bradwestness/Faultline/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/bradwestness/Faultline/compare/v2.1.0...v2.1.1
+[2.1.0]: https://github.com/bradwestness/Faultline/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/bradwestness/Faultline/compare/v1.10.0...v2.0.0
 [1.10.0]: https://github.com/bradwestness/Faultline/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/bradwestness/Faultline/compare/v1.9.0...v1.9.1
