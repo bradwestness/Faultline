@@ -117,6 +117,26 @@ public sealed class SimFileStream : FileStream
 
     public override bool IsAsync => true;
 
+    public override SafeFileHandle SafeFileHandle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            throw new NotSupportedException("SimFileStream is a virtual in-memory FileStream and does not expose an OS SafeFileHandle.");
+        }
+    }
+
+#pragma warning disable CS0672 // Intentionally overriding obsolete FileStream.Handle so callers receive NotSupportedException instead of NullReferenceException
+    public override IntPtr Handle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            throw new NotSupportedException("SimFileStream is a virtual in-memory FileStream and does not expose an OS file handle.");
+        }
+    }
+#pragma warning restore CS0672
+
     public override bool CanRead => !_disposed && (_access is FileAccess.Read or FileAccess.ReadWrite);
 
     public override bool CanWrite => !_disposed && (_access is FileAccess.Write or FileAccess.ReadWrite);
@@ -171,6 +191,12 @@ public sealed class SimFileStream : FileStream
         return Buffer.Read(buffer);
     }
 
+    public override int ReadByte()
+    {
+        EnsureReadable();
+        return Buffer.ReadByte();
+    }
+
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         EnsureReadable();
@@ -196,6 +222,13 @@ public sealed class SimFileStream : FileStream
     {
         EnsureWritable();
         Buffer.Write(buffer);
+        CommitBuffered();
+    }
+
+    public override void WriteByte(byte value)
+    {
+        EnsureWritable();
+        Buffer.WriteByte(value);
         CommitBuffered();
     }
 
@@ -236,6 +269,63 @@ public sealed class SimFileStream : FileStream
         ObjectDisposedException.ThrowIf(_disposed, this);
         await FileSystem.DelayDiskOperationAsync(cancellationToken);
         Flush(flushToDisk: true);
+    }
+
+    public override void CopyTo(Stream destination, int bufferSize)
+    {
+        ValidateCopyToArguments(destination, bufferSize);
+        EnsureReadable();
+        Buffer.CopyTo(destination, bufferSize);
+    }
+
+    public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+    {
+        ValidateCopyToArguments(destination, bufferSize);
+        EnsureReadable();
+        return CopyToAsyncCore(destination, bufferSize, cancellationToken);
+    }
+
+    public override IAsyncResult BeginRead(byte[] buffer, int offset, int count, AsyncCallback? callback, object? state)
+    {
+        var bytesRead = Read(buffer, offset, count);
+        var result = new CompletedAsyncResult(this, isWrite: false, bytesRead, state);
+        callback?.Invoke(result);
+        return result;
+    }
+
+    public override int EndRead(IAsyncResult asyncResult)
+    {
+        var result = ValidateAsyncResult(asyncResult, expectedWrite: false);
+        return result.BytesRead;
+    }
+
+    public override IAsyncResult BeginWrite(byte[] buffer, int offset, int count, AsyncCallback? callback, object? state)
+    {
+        Write(buffer, offset, count);
+        var result = new CompletedAsyncResult(this, isWrite: true, bytesRead: 0, state);
+        callback?.Invoke(result);
+        return result;
+    }
+
+    public override void EndWrite(IAsyncResult asyncResult)
+    {
+        _ = ValidateAsyncResult(asyncResult, expectedWrite: true);
+    }
+
+    public override void Lock(long position, long length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        throw new NotSupportedException("SimFileStream does not support OS byte-range file locking.");
+    }
+
+    public override void Unlock(long position, long length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        throw new NotSupportedException("SimFileStream does not support OS byte-range file unlocking.");
     }
 
 #pragma warning disable CA2215 // Base FileStream was never constructed with an OS handle; do not call base.Dispose
@@ -284,6 +374,92 @@ public sealed class SimFileStream : FileStream
         if (!CanWrite)
         {
             throw new NotSupportedException("Stream does not support writing.");
+        }
+    }
+
+    private async Task CopyToAsyncCore(Stream destination, int bufferSize, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await FileSystem.DelayDiskOperationAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var remaining = Buffer.Length - Buffer.Position;
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        var maxChunk = Math.Min(bufferSize, 1024 * 1024);
+        var chunkLength = remaining < maxChunk ? checked((int)remaining) : maxChunk;
+        var chunk = new byte[chunkLength];
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var bytesRead = Buffer.Read(chunk, 0, chunk.Length);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            await destination.WriteAsync(chunk.AsMemory(0, bytesRead), cancellationToken);
+        }
+    }
+
+    private CompletedAsyncResult ValidateAsyncResult(IAsyncResult asyncResult, bool expectedWrite)
+    {
+        ArgumentNullException.ThrowIfNull(asyncResult);
+        if (asyncResult is not CompletedAsyncResult completed
+            || !ReferenceEquals(completed.Owner, this)
+            || completed.IsWrite != expectedWrite)
+        {
+            throw new ArgumentException("The provided IAsyncResult did not originate from this SimFileStream operation.", nameof(asyncResult));
+        }
+
+        if (!completed.TryMarkEnded())
+        {
+            throw new InvalidOperationException("EndRead or EndWrite has already been called for this IAsyncResult.");
+        }
+
+        completed.Dispose();
+        return completed;
+    }
+
+    private sealed class CompletedAsyncResult(SimFileStream owner, bool isWrite, int bytesRead, object? state) : IAsyncResult, IDisposable
+    {
+        private bool _ended;
+        private ManualResetEvent? _waitHandle;
+
+        public SimFileStream Owner { get; } = owner;
+
+        public bool IsWrite { get; } = isWrite;
+
+        public int BytesRead { get; } = bytesRead;
+
+        public object? AsyncState { get; } = state;
+
+        public WaitHandle AsyncWaitHandle => _waitHandle ??= new ManualResetEvent(initialState: true);
+
+        public bool CompletedSynchronously => true;
+
+        public bool IsCompleted => true;
+
+        public bool TryMarkEnded()
+        {
+            if (_ended)
+            {
+                return false;
+            }
+
+            _ended = true;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            _waitHandle?.Dispose();
+            _waitHandle = null;
         }
     }
 }

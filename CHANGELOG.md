@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Complete `FileStream` Virtual Member Overrides in `SimFileStream`:** Overrode `CopyTo`, `CopyToAsync`, `ReadByte`, `WriteByte`, `BeginRead`/`EndRead`, `BeginWrite`/`EndWrite`, `Lock`/`Unlock`, `SafeFileHandle`, and `Handle` in `SimFileStream` so callers never hit `NullReferenceException` on the uninitialized base `FileStream._strategy` field (with deterministic single-threaded APM completion and clean `NotSupportedException` for OS-only handle/lock APIs).
+
 ## [2.1.0] - 2026-12-13
 
 ### Added
