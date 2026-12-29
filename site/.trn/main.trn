@@ -1,0 +1,148 @@
+; Pure-Terrane Slipform + Tarmac static site builder for `faultline.westness.cc` (`faultline_site/main`).
+(module faultline_site/main
+  (use std/alloc/str_buf as sb)
+  (use std/fs/file as fs)
+  (use std/text/str as tstr)
+  (use ext/browser/bridge as br)
+  (use faultline_site/views/index as v_index)
+  (use faultline_site/views/sitemap as v_sitemap)
+
+  (fn find_ch
+    (params (ref s bytes) (val start i64) (val end i64) (val ch i64))
+    (eff)
+    (req (and (ge start 0) (ge end start) (le end (len s))))
+    (ens (and (ge result start) (le result end)))
+    (ret i64)
+    (body
+      (let_mut i start)
+      (while (inv (and (ge i start) (le i end))) (decreases (sub end i))
+        (and (lt i end) (ne (load_u8 s i) ch))
+        (set i (add i 1)))
+      (ret i)))
+
+  (fn join_path
+    (params (ref a bytes) (ref b bytes))
+    (eff alloc)
+    (ret bytes)
+    (body
+      (let out (call sb::str_buf_new 128))
+      (do (call sb::str_buf_push_bytes out a))
+      (if (and (gt (len a) 0) (not (call tstr::ends_with a "/")))
+        (then (do (call sb::str_buf_push_u8 out 47))))
+      (do (call sb::str_buf_push_bytes out b))
+      (ret (call sb::str_buf_finish out))))
+
+  (fn mkdir_parents
+    (params (ref path bytes))
+    (eff alloc fs)
+    (ret unit)
+    (body
+      (let n (len path))
+      (let_mut i 1)
+      (while (inv (and (ge i 1) (le i (add n 1)))) (decreases (sub (add n 1) i)) (lt i n)
+        (if (eq (load_u8 path i) 47)
+          (then (let _m (host fs.mkdir (subslice_bytes path 0 i)))))
+        (set i (add i 1)))
+      (ret unit)))
+
+  (fn write_file_ensured
+    (params (ref dst bytes) (ref data bytes))
+    (eff alloc fs)
+    (ret bool)
+    (body
+      (do (call mkdir_parents dst))
+      (ret (call fs::write_bytes dst data))))
+
+  (fn copy_file_ensured
+    (params (ref src bytes) (ref dst bytes))
+    (eff alloc fs)
+    (ret bool)
+    (body
+      (do (call mkdir_parents dst))
+      (ret (call fs::copy_file src dst))))
+
+  (fn parse_out_dir
+    (params (ref args bytes))
+    (eff alloc)
+    (ens (ge (len result) 1))
+    (ret bytes)
+    (body
+      (let t (call tstr::trim args))
+      (let n (len t))
+      (if (eq n 0) (then (ret "site/dist")))
+      (let pos (call tstr::index_of t "--out"))
+      (if (ge pos 0)
+        (then
+          (let_mut s (add pos 5))
+          (if (gt s n) (then (set s n)))
+          (while (inv (and (ge s 0) (le s n))) (decreases (sub n s))
+            (and (lt s n) (le (load_u8 t s) 32))
+            (set s (add s 1)))
+          (let_mut e s)
+          (while (inv (and (ge e s) (le e n))) (decreases (sub n e))
+            (and (lt e n) (gt (load_u8 t e) 32))
+            (set e (add e 1)))
+          (if (gt e s) (then (ret (subslice_bytes t s (sub e s)))))
+          (ret "site/dist")))
+      (let_mut e2 0)
+      (while (inv (and (ge e2 0) (le e2 n))) (decreases (sub n e2))
+        (and (lt e2 n) (gt (load_u8 t e2) 32))
+        (set e2 (add e2 1)))
+      (if (gt e2 0) (then (ret (subslice_bytes t 0 e2))))
+      (ret "site/dist")))
+
+  (fn copy_oss_assets
+    (params (ref src_root bytes) (ref out_dir bytes))
+    (eff alloc fs)
+    (ens (ge result 0))
+    (ret i64)
+    (body
+      (let oss_dir (select (gt (len src_root) 0) (call join_path src_root "assets/oss") "assets/oss"))
+      (let files (call fs::list_files oss_dir))
+      (let n (len files))
+      (let prefix_len (add (len oss_dir) 1))
+      (let_mut i 0)
+      (let_mut copied 0)
+      (while (inv (and (ge i 0) (le i n) (ge copied 0) (le copied i))) (decreases (sub n i)) (lt i n)
+        (let le (call find_ch files i n 10))
+        (let src (subslice_bytes files i (sub le i)))
+        (let slen (len src))
+        (if (gt slen prefix_len)
+          (then
+            (let rel (subslice_bytes src prefix_len (sub slen prefix_len)))
+            (let dst (call join_path (call join_path out_dir "assets/oss") rel))
+            (if (call copy_file_ensured src dst)
+              (then (set copied (add copied 1))))))
+        (set i (select (lt le n) (add le 1) n)))
+      (ret copied)))
+
+  (fn main
+    (params (ref args bytes))
+    (eff alloc io fs)
+    (ens (or (eq result 0) (eq result 1)))
+    (ret i64)
+    (body
+      (let out_dir (call parse_out_dir args))
+      (let src_root (select (call fs::exists "site/styles.css") "site" ""))
+      (let _mk_root (host fs.mkdir out_dir))
+      (let ok_idx (call write_file_ensured (call join_path out_dir "index.html") (call v_index::render)))
+      (let ok_sm (call write_file_ensured (call join_path out_dir "sitemap.xml") (call v_sitemap::render)))
+      (let ok_boot (call write_file_ensured (call join_path out_dir "wasm/terrane.boot.mjs") (call br::boot_module_js)))
+      (let p_css (select (gt (len src_root) 0) (call join_path src_root "styles.css") "styles.css"))
+      (let p_rob (select (gt (len src_root) 0) (call join_path src_root "robots.txt") "robots.txt"))
+      (let p_og (select (gt (len src_root) 0) (call join_path src_root "og-image.png") "og-image.png"))
+      (let ok_css (call copy_file_ensured p_css (call join_path out_dir "styles.css")))
+      (let ok_rob (call copy_file_ensured p_rob (call join_path out_dir "robots.txt")))
+      (let ok_og (call copy_file_ensured p_og (call join_path out_dir "og-image.png")))
+      (let oss_cnt (call copy_oss_assets src_root out_dir))
+      (if (not (and ok_idx ok_sm ok_boot ok_css ok_rob ok_og (gt oss_cnt 0)))
+        (then (ret 1)))
+      (let msg (call sb::str_buf_new 128))
+      (do (call sb::str_buf_push_bytes msg "Faultline Slipform site built: index.html, sitemap.xml, wasm/terrane.boot.mjs, "))
+      (do (call sb::str_buf_push_i64 msg oss_cnt))
+      (do (call sb::str_buf_push_bytes msg " oss assets -> "))
+      (do (call sb::str_buf_push_bytes msg out_dir))
+      (do (call sb::str_buf_push_u8 msg 10))
+      (do (host io.write_bytes (call sb::str_buf_finish msg)))
+      (ret 0)))
+)
