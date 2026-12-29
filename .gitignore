@@ -488,5 +488,6 @@ $RECYCLE.BIN/
 
 # Terrane / Slipform build outputs & caches
 .terrane/
+**/.trn/build/
 site/dist/
 site-dist/
