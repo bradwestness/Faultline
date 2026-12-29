@@ -1,0 +1,57 @@
+    <!-- SHEET 5: Waterproof Field Survey Notebook — SimWorld Code + Coyote Advisory -->
+    <section class="table-section">
+      <div class="container">
+        <div class="notebook-sheet">
+          <div class="notebook-header">
+            <div class="notebook-top">
+              <span class="sheet-code">SHEET G-02 // FIELD SURVEY NOTEBOOK</span>
+              <span class="page-stamp">LOG P. 42 &middot; SEED 0x2A</span>
+            </div>
+            <h2>Waitin&rsquo; for the Whole Thing to Shake</h2>
+            <p class="section-lead">
+              You don&rsquo;t know when a partition, clock skew, or crash will hit in production&mdash;you just know it&rsquo;s gonna be.
+              Trigger it on demand with a single seed, and replay it bit-for-bit.
+            </p>
+          </div>
+
+          <pre class="code-block"><code><span class="tok-kw">using</span> Faultline;
+
+<span class="tok-kw">var</span> world = <span class="tok-kw">new</span> <span class="tok-ty">SimWorld</span>(<span class="tok-kw">new</span> <span class="tok-ty">SimWorldOptions</span> { Seed = <span class="tok-num">42</span> });
+
+world.<span class="tok-fn">Run</span>(<span class="tok-kw">async</span> sim =&gt;
+{
+    <span class="tok-kw">var</span> api = sim.<span class="tok-fn">AddHost</span>(<span class="tok-str">"api"</span>, <span class="tok-kw">async</span> host =&gt;
+    {
+        <span class="tok-kw">using var</span> listener = host.<span class="tok-fn">Listen</span>(<span class="tok-num">80</span>);
+        <span class="tok-kw">await</span> <span class="tok-ty">MyServer</span>.<span class="tok-fn">ServeAsync</span>(listener, host.ShutdownToken);
+    }, clockOffset: <span class="tok-ty">TimeSpan</span>.<span class="tok-fn">FromSeconds</span>(<span class="tok-num">4</span>));
+
+    sim.<span class="tok-fn">AddHost</span>(<span class="tok-str">"caller"</span>, <span class="tok-kw">async</span> _ =&gt;
+    {
+        <span class="tok-cm">// Unmodified code using HttpClient, DateTime.UtcNow, Task.Delay, Random.Shared</span>
+        <span class="tok-kw">var</span> ok = <span class="tok-kw">await</span> <span class="tok-ty">MyClient</span>.<span class="tok-fn">FetchAsync</span>(<span class="tok-str">"http://api/ping"</span>);
+
+        sim.Network.<span class="tok-fn">Partition</span>(<span class="tok-str">"caller"</span>, <span class="tok-str">"api"</span>);
+        <span class="tok-kw">await</span> sim.<span class="tok-fn">DelayAsync</span>(<span class="tok-ty">TimeSpan</span>.<span class="tok-fn">FromMinutes</span>(<span class="tok-num">5</span>)); <span class="tok-cm">// runs in microseconds</span>
+        sim.Network.<span class="tok-fn">HealAll</span>();
+    });
+
+    <span class="tok-kw">await</span> sim.<span class="tok-fn">DelayAsync</span>(<span class="tok-ty">TimeSpan</span>.<span class="tok-fn">FromMinutes</span>(<span class="tok-num">15</span>));
+});</code></pre>
+
+          <aside id="vs-coyote" class="callout-note">
+            <p>
+              <strong>Why not use Microsoft Coyote?</strong> Both tools use IL rewriting to reproduce non-deterministic
+              .NET bugs, but target different capabilities and classes of problems&mdash;Coyote excels at controlled
+              in-process concurrency and actor testing (CCT), while Faultline focuses on distributed environment
+              simulation (DST) with virtual clocks, networks, and storage crash recovery.
+            </p>
+            <p class="callout-links">
+              <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Faultline-vs-Coyote"><span>Comparing Faultline &amp; Coyote</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+              &middot;
+              <a class="inline-link" href="https://github.com/bradwestness/Faultline/wiki/Schedule-Exploration-and-PCT"><span>Schedule Exploration &amp; PCT Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            </p>
+          </aside>
+        </div>
+      </div>
+    </section>

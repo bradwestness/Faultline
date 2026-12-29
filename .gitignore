@@ -485,3 +485,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Terrane / Slipform build outputs & caches
+.terrane/
+**/.trn/build/
+site/dist/
+site-dist/

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  @theme('theme', '#d6cebe', '#12171a')
+  <title>@yield('title', 'Faultline — Deterministic Simulation Testing for .NET')</title>
+  <meta name="description" content="Deterministic simulation testing (DST) for .NET — virtual time, seeded task interleaving, AsmResolver IL rewriting, and exact seed-based bug replay." />
+  <meta name="author" content="Brad Westness" />
+  <link rel="canonical" href="https://faultline.westness.cc/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Faultline" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Faultline — Deterministic Simulation Testing for .NET" />
+  <meta property="og:description" content="Virtual time, seeded task interleaving, virtual networks &amp; storage chaos, and exact bit-for-bit bug replay for C# async systems on .NET 10 &amp; .NET 11." />
+  <meta property="og:url" content="https://faultline.westness.cc/" />
+  <meta property="og:image" content="https://faultline.westness.cc/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Faultline — Deterministic simulation testing for .NET with virtual time, seeded task interleaving, and AsmResolver IL rewriting." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Faultline — Deterministic Simulation Testing for .NET" />
+  <meta name="twitter:description" content="Virtual time, seeded task interleaving, virtual networks &amp; storage chaos, and exact bit-for-bit bug replay for C# async systems on .NET 10 &amp; .NET 11." />
+  <meta name="twitter:image" content="https://faultline.westness.cc/og-image.png" />
+  <meta name="twitter:image:alt" content="Faultline — Deterministic simulation testing for .NET with virtual time, seeded task interleaving, and AsmResolver IL rewriting." />
+
+  <link rel="icon" href="assets/icon.png" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "Faultline",
+    "url": "https://faultline.westness.cc/",
+    "image": "https://faultline.westness.cc/og-image.png",
+    "codeRepository": "https://github.com/bradwestness/Faultline",
+    "programmingLanguage": "C#",
+    "runtimePlatform": ".NET 10, .NET 11",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "Deterministic simulation testing (DST) for .NET — virtual time, seeded task interleaving, virtual networks, storage crash recovery, and AsmResolver IL rewriting.",
+    "author": {
+      "@type": "Person",
+      "name": "Brad Westness",
+      "url": "https://brad.westness.cc/about/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Sticky Anodized Survey Scale Straightedge -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon.png" alt="Faultline" width="28" height="28" />
+        <span>Faultline</span>
+        <span class="brand-plate">STA-01</span>
+      </a>
+      <nav class="nav" aria-label="Primary navigation">
+        <a href="api/">API Docs</a>
+        <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/Faultline/blob/main/ROADMAP.md">Roadmap</a>
+        <a href="https://www.nuget.org/packages/Faultline/">NuGet</a>
+        <a href="https://westness.cc/discord" title="Join #faultline on the westness.cc Discord">Discord</a>
+        <a href="https://github.com/bradwestness/Faultline">GitHub</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle observatory lighting" title="Toggle daylight quadrangle / night observatory">
+          <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </nav>
+    </div>
+    <div class="scale-edge" aria-hidden="true"></div>
+  </header>
+
+  <main class="survey-table">
+    @yield('content')
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="colophon-left">
+        <!-- Classic USGS Magnetic Declination Diagram -->
+        <svg class="declination-svg" viewBox="0 0 46 46" width="42" height="42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <line x1="22" y1="40" x2="22" y2="9" stroke="currentColor" stroke-width="1.3"/>
+          <polygon points="22,4 24.5,11 19.5,11" fill="currentColor"/>
+          <line x1="22" y1="40" x2="33" y2="12" stroke="#f97316" stroke-width="1.3"/>
+          <path d="M22 25 A15 15 0 0 1 27.5 26" fill="none" stroke="currentColor" stroke-opacity="0.6" stroke-width="1"/>
+          <text x="12" y="14" fill="currentColor" font-family="ui-monospace, monospace" font-size="6.5" font-weight="700">TN</text>
+          <text x="34" y="13" fill="#f97316" font-family="ui-monospace, monospace" font-size="6.5" font-weight="700">VT</text>
+        </svg>
+        <div class="colophon-meta">
+          <span class="colophon-datum">0.00&deg; DRIFT &middot; SEED-LOCKED VIRTUAL NORTH</span>
+          <span>MIT Licensed &middot; Built for .NET 10 &amp; .NET 11 &middot; by <a href="https://westness.cc">Brad Westness</a> &middot; Built with <a href="https://terrane.westness.cc/docs/Slipform.html">Slipform</a></span>
+        </div>
+      </div>
+      <span>
+        <a href="api/">API Docs</a> &middot;
+        <a href="https://github.com/bradwestness/Faultline/wiki">Wiki</a> &middot;
+        <a href="https://github.com/bradwestness/Faultline/blob/main/CHANGELOG.md">Changelog</a> &middot;
+        <a href="https://westness.cc/discord" title="Join #faultline on the westness.cc Discord">Discord (#faultline)</a> &middot;
+        <a href="https://github.com/bradwestness/Faultline">GitHub</a>
+      </span>
+    </div>
+  </footer>
+
+  <script type="module" src="wasm/terrane.boot.mjs" data-wasm="wasm/site.wasm"></script>
+</body>
+</html>

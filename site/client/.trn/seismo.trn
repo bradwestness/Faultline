@@ -1,0 +1,337 @@
+; Pure, Z3-verified fixed-point deterministic seismograph math & SVG path builder
+; (`faultline_site_client/seismo`). Zero bitvectors; pure LIA arithmetic.
+(module faultline_site_client/seismo
+  (use std/alloc/str_buf as sb)
+
+  (const STEPS i64 152)
+  (const NUM_POINTS i64 153)
+  (const PTS_BYTES i64 306)
+  (const PI_MRAD i64 3142)
+  (const HALF_PI_MRAD i64 1571)
+  (const TWO_PI_MRAD i64 6283)
+  (const LCG_MOD i64 2147483647)
+
+  (fn clamp_i64
+    (params (val v i64) (val lo i64) (val hi i64))
+    (eff)
+    (req (le lo hi))
+    (ens (and (ge result lo) (le result hi)))
+    (ret i64)
+    (body
+      (if (lt v lo) (then (ret lo)))
+      (if (gt v hi) (then (ret hi)))
+      (ret v)))
+
+  (fn abs_diff
+    (params (val a i64) (val b i64))
+    (eff)
+    (req (and (ge a -1000000) (le a 1000000) (ge b -1000000) (le b 1000000)))
+    (ens (and (ge result 0) (le result 2000000)))
+    (ret i64)
+    (body
+      (if (ge a b) (then (ret (sub a b))))
+      (ret (sub b a))))
+
+  (fn mul_div
+    (params (val a i64) (val b i64) (val d i64))
+    (eff)
+    (req (and (ge a -1000000) (le a 1000000) (ge b -1000000) (le b 1000000) (ge d 1) (le d 1000000000)))
+    (ens (and (ge result -1000000000000) (le result 1000000000000)))
+    (ret i64)
+    (body
+      (let p (mul a b))
+      (ret (div p d))))
+
+  (fn sin_milli
+    (params (val mrad i64))
+    (eff)
+    (ens (and (ge result -1000) (le result 1000)))
+    (ret i64)
+    (body
+      (let r0 (rem mrad TWO_PI_MRAD))
+      (let r (select (lt r0 0) (add r0 TWO_PI_MRAD) r0))
+      (let neg (ge r PI_MRAD))
+      (let x_raw (select neg (sub r PI_MRAD) r))
+      (let x (call clamp_i64 x_raw 0 PI_MRAD))
+      (let rem_x (sub PI_MRAD x))
+      (let prod (mul x rem_x))
+      (let p (call clamp_i64 prod 0 2500000))
+      (let num (mul 16000 p))
+      (let den_raw (sub 49360820 (mul 4 p)))
+      (let den (select (gt den_raw 0) den_raw 1))
+      (let mag (call clamp_i64 (div num den) 0 1000))
+      (if neg (then (ret (sub 0 mag))))
+      (ret mag)))
+
+  (fn cos_milli
+    (params (val mrad i64))
+    (eff)
+    (ens (and (ge result -1000) (le result 1000)))
+    (ret i64)
+    (body
+      (let r0 (rem mrad TWO_PI_MRAD))
+      (let shifted (add r0 HALF_PI_MRAD))
+      (ret (call sin_milli shifted))))
+
+  (fn exp_neg_milli
+    (params (val num i64) (val den i64))
+    (eff)
+    (req (and (ge num 0) (gt den 0)))
+    (ens (and (ge result 0) (le result 1000)))
+    (ret i64)
+    (body
+      (if (eq num 0) (then (ret 1000)))
+      (let num_c (call clamp_i64 num 0 1000000))
+      (let den_c (call clamp_i64 den 1 1000000))
+      (let u_raw (div (mul num_c 1000) den_c))
+      (if (ge u_raw 7000) (then (ret 0)))
+      (let u (call clamp_i64 u_raw 0 6999))
+      (let q (call clamp_i64 (div u 693) 0 10))
+      (let r (call clamp_i64 (rem u 693) 0 692))
+      (let r2 (div (mul r r) 2000))
+      (let r3 (div (mul r2 r) 3000))
+      (let_mut v (call clamp_i64 (sub (add (sub 1000 r) r2) r3) 0 1000))
+      (let_mut k 0)
+      (while (inv (and (ge k 0) (le k q) (ge v 0) (le v 1000))) (decreases (sub q k)) (lt k q)
+        (set v (div v 2))
+        (set k (add k 1)))
+      (ret v)))
+
+  (fn lcg_next
+    (params (val state i64))
+    (eff)
+    (req (and (ge state 1) (lt state LCG_MOD)))
+    (ens (and (ge result 1) (lt result LCG_MOD)))
+    (ret i64)
+    (body
+      (let nxt (rem (mul state 48271) LCG_MOD))
+      (if (lt nxt 1) (then (ret 1)))
+      (ret nxt)))
+
+  (fn seed_init
+    (params (val seed i64))
+    (eff)
+    (ens (and (ge result 1) (lt result LCG_MOD)))
+    (ret i64)
+    (body
+      (let r0 (rem seed LCG_MOD))
+      (let r1 (select (lt r0 0) (add r0 LCG_MOD) r0))
+      (let s0 (select (le r1 0) 1 r1))
+      (let s1 (call lcg_next s0))
+      (ret (call lcg_next s1))))
+
+  (fn rng_centered_milli
+    (params (val state i64))
+    (eff)
+    (req (and (ge state 1) (lt state LCG_MOD)))
+    (ens (and (ge result -500) (le result 500)))
+    (ret i64)
+    (body
+      (let frac (div (mul (rem state 100000) 1000) 100000))
+      (ret (call clamp_i64 (sub frac 500) -500 500))))
+
+  (fn calc_clock_tenths
+    (params (val x i64))
+    (eff)
+    (req (and (ge x 0) (le x 760)))
+    (ens (and (ge result -300) (le result 300)))
+    (ret i64)
+    (body
+      (let d_clock (call abs_diff x 134))
+      (if (ge d_clock 48) (then (ret 0)))
+      (let sn (call sin_milli (mul (sub x 122) 420)))
+      (let ex (call exp_neg_milli d_clock 22))
+      (let se (call mul_div sn ex 1000))
+      (ret (call clamp_i64 (div (mul (call clamp_i64 se -1000 1000) 140) 1000) -300 300))))
+
+  (fn calc_part_tenths
+    (params (val x i64) (val seed_mod7 i64) (val seed_mrad i64) (val u_milli i64))
+    (eff)
+    (req (and (ge x 0) (le x 760) (ge seed_mod7 0) (le seed_mod7 6)
+              (ge seed_mrad 0) (lt seed_mrad TWO_PI_MRAD)
+              (ge u_milli -500) (le u_milli 500)))
+    (ens (and (ge result -600) (le result 600)))
+    (ret i64)
+    (body
+      (let d_part (sub x 342))
+      (if (or (le d_part -6) (ge d_part 210)) (then (ret 0)))
+      (let_mut env 300)
+      (if (ge d_part 0) (then (set env (call exp_neg_milli d_part 64))))
+      (let freq (add 480 (mul seed_mod7 30)))
+      (let s_val (call sin_milli (mul d_part freq)))
+      (let c_val (call cos_milli (add (mul d_part 870) seed_mrad)))
+      (let carrier (call clamp_i64 (add s_val (div (mul c_val 55) 100)) -2000 2000))
+      (let amp_t (add 260 (div (mul u_milli 140) 1000)))
+      (let ce (call clamp_i64 (call mul_div carrier env 1000) -2000 2000))
+      (let raw (call mul_div ce amp_t 1000))
+      (ret (call clamp_i64 raw -600 600))))
+
+  (fn calc_heal_tenths
+    (params (val x i64))
+    (eff)
+    (req (and (ge x 0) (le x 760)))
+    (ens (and (ge result -300) (le result 300)))
+    (ret i64)
+    (body
+      (let d_heal (call abs_diff x 592))
+      (if (ge d_heal 54) (then (ret 0)))
+      (let sn (call sin_milli (mul (sub x 578) 360)))
+      (let ex (call exp_neg_milli d_heal 26))
+      (let se (call mul_div sn ex 1000))
+      (ret (call clamp_i64 (div (mul (call clamp_i64 se -1000 1000) 130) 1000) -300 300))))
+
+  (fn generate_y_tenths
+    (params (val seed i64) (val amp_pct i64))
+    (eff alloc)
+    (req (and (ge amp_pct 0) (le amp_pct 200)))
+    (ens (eq (len result) PTS_BYTES))
+    (ret bytes)
+    (body
+      (let out (alloc_bytes PTS_BYTES))
+      (let_mut st (call seed_init seed))
+      (let sm0 (rem seed 7))
+      (let seed_mod7 (select (lt sm0 0) (add sm0 7) sm0))
+      (let sr0 (rem seed TWO_PI_MRAD))
+      (let seed_mrad0 (select (lt sr0 0) (add sr0 TWO_PI_MRAD) sr0))
+      (let seed_mrad (rem (mul seed_mrad0 1000) TWO_PI_MRAD))
+      (let_mut s 0)
+      (while (inv (and (ge s 0) (le s NUM_POINTS) (ge st 1) (lt st LCG_MOD) (eq (len out) PTS_BYTES)))
+        (decreases (sub NUM_POINTS s)) (lt s NUM_POINTS)
+        (let x (mul s 5))
+        (set st (call lcg_next st))
+        (let u_noise (call rng_centered_milli st))
+        (let noise_t (div (mul u_noise 42) 1000))
+        (let clock_t (call calc_clock_tenths x))
+        (let_mut part_t 0)
+        (let d_part (sub x 342))
+        (if (and (gt d_part -6) (lt d_part 210))
+          (then
+            (set st (call lcg_next st))
+            (let u_part (call rng_centered_milli st))
+            (set part_t (call calc_part_tenths x seed_mod7 seed_mrad u_part))))
+        (let heal_t (call calc_heal_tenths x))
+        (let sum_t (add (add noise_t clock_t) (add part_t heal_t)))
+        (let scaled (div (mul sum_t amp_pct) 100))
+        (let y_t (call clamp_i64 (add 600 scaled) 220 1020))
+        (let off (mul s 2))
+        (store_u8 out off (div y_t 256))
+        (store_u8 out (add off 1) (rem y_t 256))
+        (set s (add s 1)))
+      (ret out)))
+
+  (fn point_y_tenths
+    (params (ref pts bytes) (val idx i64))
+    (eff)
+    (ens (and (ge result 220) (le result 1020)))
+    (ret i64)
+    (body
+      (if (or (lt idx 0) (ge idx NUM_POINTS) (lt (len pts) PTS_BYTES)) (then (ret 600)))
+      (let off (mul idx 2))
+      (let hi (load_u8 pts off))
+      (let lo (load_u8 pts (add off 1)))
+      (ret (call clamp_i64 (add (mul hi 256) lo) 220 1020))))
+
+  (fn push_tenths
+    (params (mut b sb::StrBuf) (val v i64))
+    (eff alloc)
+    (req (and (ge v 0) (le v 100000)))
+    (ret unit)
+    (body
+      (do (call sb::str_buf_push_i64 b (div v 10)))
+      (do (call sb::str_buf_push_u8 b 46))
+      (do (call sb::str_buf_push_u8 b (add 48 (rem v 10))))
+      (ret unit)))
+
+  (fn format_tenths
+    (params (val v i64))
+    (eff alloc)
+    (req (and (ge v 0) (le v 100000)))
+    (ens (ge (len result) 3))
+    (ret bytes)
+    (body
+      (let b (call sb::str_buf_new 16))
+      (do (call push_tenths b v))
+      (let out (call sb::str_buf_finish b))
+      (if (lt (len out) 3) (then (ret "0.0")))
+      (ret out)))
+
+  (fn build_svg_path
+    (params (ref pts bytes) (val count i64))
+    (eff alloc)
+    (ens (ge (len result) 12))
+    (ret bytes)
+    (body
+      (let n (call clamp_i64 count 2 NUM_POINTS))
+      (let b (call sb::str_buf_new 2560))
+      (do (call sb::str_buf_push_u8 b 77))
+      (do (call push_tenths b 0))
+      (do (call sb::str_buf_push_u8 b 32))
+      (do (call push_tenths b (call point_y_tenths pts 0)))
+      (let_mut j 1)
+      (while (inv (and (ge j 1) (le j n))) (decreases (sub n j)) (lt j n)
+        (do (call sb::str_buf_push_bytes b " L"))
+        (do (call push_tenths b (mul j 50)))
+        (do (call sb::str_buf_push_u8 b 32))
+        (do (call push_tenths b (call point_y_tenths pts j)))
+        (set j (add j 1)))
+      (let out (call sb::str_buf_finish b))
+      (if (lt (len out) 12) (then (ret "M0.0 60.0 L760.0 60.0")))
+      (ret out)))
+
+  (fn hex_digit
+    (params (val d i64))
+    (eff)
+    (req (and (ge d 0) (le d 15)))
+    (ens (and (ge result 48) (le result 70)))
+    (ret i64)
+    (body
+      (if (lt d 10) (then (ret (add 48 d))))
+      (ret (add 55 d))))
+
+  (fn format_seed_label
+    (params (val seed i64))
+    (eff alloc)
+    (ens (ge (len result) 6))
+    (ret bytes)
+    (body
+      (if (eq seed 42) (then (ret "42 (0x0000002A)")))
+      (if (eq seed 481516) (then (ret "481516 (0x000758EC)")))
+      (if (eq seed 1337) (then (ret "1337 (0x00000539)")))
+      (let v (select (lt seed 0) 0 (select (gt seed 2147483647) 2147483647 seed)))
+      (let b (call sb::str_buf_new 32))
+      (do (call sb::str_buf_push_i64 b v))
+      (do (call sb::str_buf_push_bytes b " (0x"))
+      (let_mut shift 268435456)
+      (let_mut k 0)
+      (while (inv (and (ge k 0) (le k 8) (ge shift 1))) (decreases (sub 8 k)) (lt k 8)
+        (let nib (rem (div v shift) 16))
+        (do (call sb::str_buf_push_u8 b (call hex_digit (call clamp_i64 nib 0 15))))
+        (if (ge shift 16) (then (set shift (div shift 16))))
+        (set k (add k 1)))
+      (do (call sb::str_buf_push_u8 b 41))
+      (let out (call sb::str_buf_finish b))
+      (if (lt (len out) 6) (then (ret "0 (0x00000000)")))
+      (ret out)))
+
+  (fn seed_wall_time
+    (params (val seed i64))
+    (eff)
+    (ens (ge (len result) 4))
+    (ret bytes)
+    (body
+      (if (eq seed 42) (then (ret "0.19 ms")))
+      (if (eq seed 481516) (then (ret "0.24 ms")))
+      (if (eq seed 1337) (then (ret "0.16 ms")))
+      (ret "0.21 ms")))
+
+  (fn seed_hash
+    (params (val seed i64))
+    (eff)
+    (ens (ge (len result) 4))
+    (ret bytes)
+    (body
+      (if (eq seed 42) (then (ret "0x9A4F1C2E")))
+      (if (eq seed 481516) (then (ret "0x3E7B82D1")))
+      (if (eq seed 1337) (then (ret "0xC41D0F8A")))
+      (ret "0x7F12A04C")))
+)

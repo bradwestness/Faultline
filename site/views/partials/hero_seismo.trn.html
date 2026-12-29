@@ -1,0 +1,129 @@
+    <!-- SHEET 1: USGS Topographic Quadrangle Hero + Live Seismograph Drum -->
+    <section class="table-section">
+      <div class="container">
+        <div class="quad-sheet">
+          <span class="brass-pin pin-tl" aria-hidden="true"></span>
+          <span class="brass-pin pin-tr" aria-hidden="true"></span>
+          <span class="brass-pin pin-bl" aria-hidden="true"></span>
+          <span class="brass-pin pin-br" aria-hidden="true"></span>
+
+          <div class="quad-collar" aria-hidden="true">
+            <span>37&deg;46&prime;12&Prime; N &middot; 122&deg;25&prime;09&Prime; W</span>
+            <span class="collar-center">FAULTLINE QUADRANGLE &middot; 7.5-MINUTE SERIES</span>
+            <span>DATUM: XOSHIRO256**</span>
+          </div>
+
+          <div class="neatline">
+            <div class="neatline-inner">
+              <div class="hero-inner">
+                <div class="logo-bezel">
+                  <img class="hero-logo" src="assets/logo.png" alt="Faultline Logo" width="112" height="112" />
+                </div>
+                <p class="hero-kicker">Virtual Time &middot; Seeded Interleaving &middot; AsmResolver IL Rewriting</p>
+                <h1>Deterministic simulation testing for&nbsp;.NET</h1>
+                <p class="epigraph">&ldquo;They tell me the fault line runs right through here.&rdquo;</p>
+                <p class="subtitle">
+                  Inspired by Rust's <strong>MadSim</strong> and FoundationDB. Run unmodified C# <code>async</code>/<code>await</code>
+                  distributed systems inside a single-threaded, seed-driven discrete-event simulator with virtual time,
+                  seeded task interleaving, and <code>AsmResolver</code> IL rewriting.
+                </p>
+
+                <div class="install-box">
+                  <span class="install-prompt" aria-hidden="true">$</span>
+                  <code id="install-cmd">dotnet add package Faultline</code>
+                  <button class="copy-btn" type="button" data-copy-target="install-cmd" aria-label="Copy NuGet install command" title="Copy install command">
+                    <svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    <svg class="icon-check" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                </div>
+
+                <div class="cta-row">
+                  <a class="btn btn-primary" href="api/"><span>Browse API Reference</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+                  <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline/wiki/Getting-Started">Get Started</a>
+                  <a class="btn btn-secondary" href="https://github.com/bradwestness/Faultline">View on GitHub</a>
+                </div>
+              </div>
+
+              <!-- Interactive Skeuomorphic Seismograph Pen Recorder -->
+              <div class="seismo-unit" aria-label="Interactive deterministic seismograph preview">
+                <div class="seismo-header">
+                  <div class="seismo-title-group">
+                    <span class="status-led" aria-hidden="true"></span>
+                    <span>Seismograph Drum // Deterministic Fault Trace</span>
+                  </div>
+                  <div class="seismo-controls">
+                    <button class="seed-btn active" type="button" data-seed="42">Seed 42</button>
+                    <button class="seed-btn" type="button" data-seed="481516">Seed 481516</button>
+                    <button class="seed-btn" type="button" data-seed="1337">Seed 1337</button>
+                    <button id="seismo-replay" class="replay-btn" type="button">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                      <span>Replay</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="seismo-drum">
+                  <svg id="seismo-svg" class="seismo-svg" viewBox="0 0 760 112" preserveAspectRatio="none" role="img" aria-label="Deterministic seismic waveform trace showing clock skew, network partition, and recovery events">
+                    <!-- Event fault lines -->
+                    <line class="seismo-marker-line" x1="122" y1="0" x2="122" y2="112"/>
+                    <text class="seismo-marker-label" x="127" y="14">CLOCK +4s</text>
+
+                    <line class="seismo-marker-line" x1="342" y1="0" x2="342" y2="112"/>
+                    <text class="seismo-marker-label" x="347" y="14">PARTITION(caller&rarr;api)</text>
+
+                    <line class="seismo-marker-line" x1="578" y1="0" x2="578" y2="112"/>
+                    <text class="seismo-marker-label" x="583" y="14">HEAL ALL</text>
+
+                    <!-- Secondary background reference trace (baseline) -->
+                    <path id="seismo-bg-path" class="seismo-trace-bg" d="M0 58 L760 58"/>
+                    <!-- Primary glowing orange stylus waveform -->
+                    <path id="seismo-path" class="seismo-trace" d="M0 58 L760 58"/>
+                    <!-- Stylus sweep guide -->
+                    <line id="seismo-stylus" class="seismo-stylus-line" x1="760" y1="0" x2="760" y2="112"/>
+                    <circle id="seismo-tip" cx="760" cy="58" r="3.5" fill="#fed7aa" stroke="#f97316" stroke-width="1.6"/>
+                  </svg>
+                </div>
+
+                <div class="seismo-telemetry">
+                  <span>SEED: <strong id="tel-seed" class="tel-accent">42 (0x0000002A)</strong></span>
+                  <span>VIRTUAL ELAPSED: <strong id="tel-vtime" class="tel-cyan">+00:15:00.000</strong></span>
+                  <span>WALL TIME: <strong id="tel-wall">0.19 ms</strong></span>
+                  <span>HASH: <strong id="tel-hash">0x9A4F1C2E</strong></span>
+                </div>
+              </div>
+
+              <!-- Classic USGS Title Block & Graphic Bar Scale -->
+              <div class="title-block" aria-label="Project specifications">
+                <div class="tb-cell">
+                  <span class="tb-label">Runtime Targets</span>
+                  <span class="tb-value">.NET 10 &amp; .NET 11</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">Deterministic PRNG</span>
+                  <span class="tb-value">Xoshiro256**</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">IL Instrumentation</span>
+                  <span class="tb-value">AsmResolver Post-Build</span>
+                </div>
+                <div class="tb-cell">
+                  <span class="tb-label">Core Dependencies</span>
+                  <span class="tb-value">Zero Third-Party</span>
+                </div>
+              </div>
+
+              <div class="bar-scale" aria-hidden="true">
+                <span>SCALE 1:1 BIT-EXACT</span>
+                <span class="scale-graphic"><span></span><span></span><span></span><span></span><span></span><span></span></span>
+                <span>0 &mdash; 5 MIN &mdash; 15 MIN (VIRTUAL &mu;s)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="quad-collar quad-collar-bottom" aria-hidden="true">
+            <span>PROJECTION: SINGLE-THREADED DISCRETE EVENT</span>
+            <span>CONTOUR INTERVAL: 1 SCHEDULER TICK</span>
+          </div>
+        </div>
+      </div>
+    </section>
